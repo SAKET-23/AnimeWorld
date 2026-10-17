@@ -26,7 +26,7 @@ The spec is [docs/Master_PRD_and_Technical_Specification_v2.0.pdf](docs/Master_P
 
 ## Where we are: phase and scope fence
 
-The repo currently holds only the PRD, the phase plan and Claude Code setup. **There is no application code and there are no build, lint or test commands yet.** When code lands, add its real commands to the [Commands](#commands) section below. Don't invent them.
+The repo currently holds only the PRD, the phase plan and Claude Code setup. The Phase 0.0 code is built; the real commands are in [Commands](#commands) below. Don't invent others.
 
 **The build plan lives in [docs/phase/](docs/phase/README.md).** Read the current phase's doc before starting work. The stack is in [tech-stack.md](docs/phase/tech-stack.md); prerequisites are in [prerequisites.md](docs/phase/prerequisites.md). How the project is actually being built differs from the PRD's team assumptions:
 
@@ -34,7 +34,7 @@ The repo currently holds only the PRD, the phase plan and Claude Code setup. **T
 - **LLMs:** all LLM/VLM calls go through the model router. The dev backend is headless Claude Code (`claude -p --json-schema`) on the founder's Max plan; API keys come later by config. Record a shadow cost at API list prices on every call.
 - **Languages:** bilingual EN + JA from the start. The source may be either language, and the creator picks the output language(s). The art is generated once and shared; only the Text layer differs per language (JA vertical tategaki, EN horizontal; manga keeps right-to-left flow in both). KR/ZH come in Phase 3.
 - **Gates:** technical only. Business validation and payments are out of scope, and the product stays free.
-- **How we work:** each sub-phase (0.0, 0.1, 0.2, 1A, …) is planned in detail in `docs/superpowers/plans/`, built, then tested against its gate before the next one starts.
+- **How we work:** each sub-phase (0.0, 0.1, 0.2, 1A, …) is planned in detail in `docs/plan/phase-0/`, built, then tested against its gate before the next one starts.
 
 The roadmap is phase-gated (PRD §24). **Never skip a gate. Never build a later phase's feature early.** Scope creep is risk R9, rated High × High.
 
@@ -239,7 +239,17 @@ A change is done when:
 
 ## Commands
 
-None yet. Add the build, lint, test, single-test and golden-set commands here when the Phase 0/1 code is scaffolded.
+```bash
+uv run ruff check                       # lint
+uv run ruff format --check              # format check
+uv run pyright                          # types (src strict)
+uv run pytest                           # tests; max/manual/weights/blender skip when unavailable
+uv run pytest tests/test_x.py::test_name        # a single test
+uv run pytest --run-max -m max          # live Claude Max calls (spends quota)
+uv run pytest -m weights                # weights tests (need downloaded, signed-off entries)
+uv run python -m studio.licence fetch <id>      # the only weights download path
+uv run python -m studio.runrec var/runs/<run_id>  # summarise a run
+```
 
 ## Repo tooling
 
