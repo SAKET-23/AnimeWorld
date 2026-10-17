@@ -140,7 +140,7 @@ def build_session(
     shutil.rmtree(out, ignore_errors=True)
     (out / "images").mkdir(parents=True)
     (out / "refs").mkdir()
-    salt = secrets.token_hex(16)  # seed drives only the shuffle
+    salt = secrets.token_hex(16)
     (out / "salt.txt").write_text(salt, encoding="utf-8")
     shots = _shots(run_dir)
     work: list[tuple[str, Path, tuple[int, int], dict[str, str]]] = []
@@ -154,7 +154,8 @@ def build_session(
                 name = hashlib.sha256((salt + shot_id + method + target).encode()).hexdigest()[:12]
                 info = {"shot_id": shot_id, "method": method, "target": target}
                 work.append((f"{name}.png", srcs[method], gen, info))
-    random.Random(seed).shuffle(work)  # write in shuffled order too
+    # Salted-name order: unpredictable without salt.txt, unlike a seeded shuffle; seed is unused.
+    work.sort(key=lambda w: w[0])
     key: dict[str, dict[str, str]] = {}
     for name, src, gen, info in work:
         _save(_clean(src, gen), out / "images" / name)
@@ -181,7 +182,7 @@ def rerate_session(session: str, new: str, n: int, *, seed: int, root: Path | No
     root = root or _default_root()
     src, dst = root / session, root / new
     key = json.loads((src / "key.json").read_text(encoding="utf-8"))
-    picked = random.Random(seed).sample(sorted(key), n)
+    picked = random.Random(seed).sample(sorted(key), n)  # nosec B311  # non-secret subset choice
     salt = secrets.token_hex(16)
     (dst / "images").mkdir(parents=True)
     newkey: dict[str, str] = {}

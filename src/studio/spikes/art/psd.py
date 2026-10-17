@@ -64,7 +64,8 @@ def read_back(path: Path) -> list[tuple[str, str, bool, str]]:
     out: list[tuple[str, str, bool, str]] = []
     for layer in reversed(list(psd)):
         img = layer.topil()
-        assert img is not None
+        if img is None:
+            raise ValueError(f"{path}: layer {layer.name!r} has no pixels")
         alpha = np.asarray(img.convert("RGBA"))[..., 3]
         blend = "multiply" if layer.blend_mode == BlendMode.MULTIPLY else "normal"
         out.append(

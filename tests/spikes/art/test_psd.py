@@ -98,3 +98,13 @@ def test_manga_psd_write_time(tmp_path: Path):
     t0 = time.time()
     write_psd(tmp_path / "big.psd", layers, big, 600)
     assert time.time() - t0 < 60
+
+
+def test_read_back_layer_without_pixels_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from psd_tools.api.layers import PixelLayer
+
+    p = tmp_path / "w.psd"
+    write_psd(p, make_layers(LAYER_ORDER_WEBTOON, SIZE), SIZE, 72)
+    monkeypatch.setattr(PixelLayer, "topil", lambda self, *a, **k: None)
+    with pytest.raises(ValueError, match="no pixels"):
+        read_back(p)

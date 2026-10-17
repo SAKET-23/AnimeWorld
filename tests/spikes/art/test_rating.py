@@ -75,6 +75,15 @@ def test_build_blind(tmp_path):
     assert {r["image"] for r in csv_rows(s / "sheet.csv")} == set(names)
 
 
+def test_sheet_order_is_salted_name_order_not_seed(tmp_path):
+    run = make_run(tmp_path / "fx")
+    repo, root = good_repo(tmp_path / "fx"), tmp_path / "rating"
+    for seed in (1, 7):
+        s = build_session(run, f"s{seed}", seed=seed, repo=repo, root=root)
+        names = [r["image"] for r in csv_rows(s / "sheet.csv")]
+        assert names == sorted(names)
+
+
 def test_no_size_or_time_leak(tmp_path):
     _, _, s = _build(tmp_path)
     for group in groups_by_shot_target(s).values():
