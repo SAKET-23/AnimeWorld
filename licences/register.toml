@@ -13,3 +13,39 @@ commercial_use = true
 training_data_provenance = "unknown (proprietary hosted service)"
 notes = "Registered for the record; the loader never verifies services."
 files = []
+
+[[entry]]
+id = "font_en_comic_neue_bold"
+kind = "font"
+name = "Comic Neue Bold"
+source = "repo:assets/fonts/font_en_comic_neue_bold.otf"
+source_url = "https://raw.githubusercontent.com/crozynski/comicneue/ef5be72411141d01f0b865df8edb47e552c11c3c/Fonts/OTF/ComicNeue/ComicNeue-Bold.otf"
+licence = "SIL OFL 1.1"
+commercial_use = true
+training_data_provenance = "n/a (type design)"
+notes = "Comic Neue 2.51 (crozynski/comicneue @ ef5be72); OFL text at licences/OFL-comic-neue.txt. Signoff pending founder."
+files = [{ name = "font_en_comic_neue_bold.otf", sha256 = "1cd63fb0576e42fbc8e76b95cc056c34df6f0cdff16572451f64bebbc52b415a" }]
+
+[[entry]]
+id = "font_ja_noto_sans_cjk_jp_medium"
+kind = "font"
+name = "Noto Sans CJK JP Medium"
+source = "repo:assets/fonts/font_ja_noto_sans_cjk_jp_medium.otf"
+source_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/Japanese/NotoSansCJKjp-Medium.otf"
+licence = "SIL OFL 1.1"
+commercial_use = true
+training_data_provenance = "n/a (type design)"
+notes = "notofonts/noto-cjk @ f8d1575; OFL text at licences/OFL-noto-cjk.txt. Signoff pending founder."
+files = [{ name = "font_ja_noto_sans_cjk_jp_medium.otf", sha256 = "dd523e580e3413c480b2d701bf64e534c20f8419e3cfb6a44c2bdcd8d2a6c052" }]
+
+[[entry]]
+id = "font_test_ofl"
+kind = "font"
+name = "Test font (subset of Noto Sans CJK JP Medium)"
+source = "repo:tests/fixtures/fonts/test_font_ofl.otf"
+source_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/Japanese/NotoSansCJKjp-Medium.otf"
+licence = "SIL OFL 1.1"
+commercial_use = true
+training_data_provenance = "n/a (type design)"
+notes = "Subset of Noto Sans CJK JP Medium (C20), made with pyftsubset; OFL.txt beside it. Signoff pending founder."
+files = [{ name = "test_font_ofl.otf", sha256 = "12e5c9c2f23ab5eabc1b2a33f6032df73ca66c20ed2bc6febc76fa6958a7124c" }]
