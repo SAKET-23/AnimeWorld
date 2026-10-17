@@ -4,7 +4,9 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import random
+import secrets
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from typing import Any
 from PIL import Image
 
 from studio.config import load_config
+from studio.contracts.v0 import ShotSpec
 from studio.runrec import RunRecord
 
 BLIND_DIMS = (
@@ -32,8 +35,8 @@ RUBRIC = Path("reports/spikes/0.1-rubric.md")
 RESULTS = Path("reports/spikes/0.1-results.md")
 BEGIN, END = "<!-- BEGIN GENERATED -->", "<!-- END GENERATED -->"
 LONG_EDGE = 1600
-# Run-folder inputs this kit reads. The text-free flatten name is this task's assumption (the
-# pipeline writes it); each shots/<id>/shot.json holds {"scene": str, "gen": [w, h], "characters": [ids]}.
+# Run-folder inputs this kit reads: shots/<id>/shotspec.json (scene = scene_id) and this text-free
+# flatten, which the pipeline (Task 16) must write.
 FLATTEN = "passes/flatten_notext@out_{target}.png"
 REF_SHEET = "front_outfitA.png"
 COLS = [
@@ -82,11 +85,15 @@ def _check_rubric(repo: Path, recs: list[RunRecord]) -> None:
         raise RubricOrderError(f"{rel} committed at {newest}, not before the first lines record")
 
 
-def _shots(run_dir: Path) -> dict[str, dict[str, Any]]:
-    return {
-        p.parent.name: json.loads(p.read_text(encoding="utf-8"))
-        for p in sorted((run_dir / "shots").glob("*/shot.json"))
-    }
+def _shots(run_dir: Path) -> dict[str, tuple[str, list[str]]]:
+    """shot_id -> (scene_id, character ids) from shots/<id>/shotspec.json."""
+    out: dict[str, tuple[str, list[str]]] = {}
+    for p in sorted((run_dir / "shots").glob("*/shotspec.json")):
+        s = ShotSpec.model_validate_json(p.read_text(encoding="utf-8"))
+        out[s.shot_id] = (s.scene_id, [c.character_id for c in s.characters_in_shot])
+    if not out:
+        raise ValueError(f"no shots/<id>/shotspec.json under {run_dir}")
+    return out
 
 
 def _clean(src: Path, gen: tuple[int, int] | None) -> Image.Image:
@@ -112,38 +119,52 @@ def _write_sheet(path: Path, names: list[str]) -> None:
         w.writerows({"image": n} for n in names)
 
 
+STAMP = 1_700_000_000  # one fixed mtime for every image, so file times reveal nothing
+
+
+def _save(im: Image.Image, path: Path) -> None:
+    im.save(path, compress_level=0)  # uncompressed: byte size depends on dimensions only
+    os.utime(path, (STAMP, STAMP))
+
+
 def build_session(
     run_dir: Path, session: str, seed: int, *, repo: Path | None = None, root: Path | None = None
 ) -> Path:
     _check_rubric(repo or load_config().root, _records(run_dir))
-    out = (root or _default_root()) / session
+    root = root or _default_root()
+    final = root / session
+    if final.exists():
+        raise FileExistsError(final)
+    root.mkdir(parents=True, exist_ok=True)
+    out = root / f".{session}.tmp"
+    shutil.rmtree(out, ignore_errors=True)
     (out / "images").mkdir(parents=True)
     (out / "refs").mkdir()
-    rng = random.Random(seed)
-    salt = f"{rng.getrandbits(128):032x}"
+    salt = secrets.token_hex(16)  # seed drives only the shuffle
     (out / "salt.txt").write_text(salt, encoding="utf-8")
     shots = _shots(run_dir)
-    key: dict[str, dict[str, str]] = {}
-    for shot_id, meta in shots.items():
-        gen = (int(meta["gen"][0]), int(meta["gen"][1]))
+    work: list[tuple[str, Path, tuple[int, int], dict[str, str]]] = []
+    for shot_id in shots:
         for target in TARGETS:
-            srcs = {
-                "pipeline": run_dir / "shots" / shot_id / FLATTEN.format(target=target),
-                "baseline": run_dir / "baseline" / f"{shot_id}_{target}.png",
-            }
+            pipe = run_dir / "shots" / shot_id / FLATTEN.format(target=target)
+            with Image.open(pipe) as im:
+                gen = im.size  # only the aspect is used
+            srcs = {"pipeline": pipe, "baseline": run_dir / "baseline" / f"{shot_id}_{target}.png"}
             for method in METHODS:
                 name = hashlib.sha256((salt + shot_id + method + target).encode()).hexdigest()[:12]
-                _clean(srcs[method], gen).save(out / "images" / f"{name}.png")
-                key[f"{name}.png"] = {"shot_id": shot_id, "method": method, "target": target}
-    chars = sorted({c for m in shots.values() for c in m.get("characters", [])})
-    for cid in chars:
+                info = {"shot_id": shot_id, "method": method, "target": target}
+                work.append((f"{name}.png", srcs[method], gen, info))
+    random.Random(seed).shuffle(work)  # write in shuffled order too
+    key: dict[str, dict[str, str]] = {}
+    for name, src, gen, info in work:
+        _save(_clean(src, gen), out / "images" / name)
+        key[name] = info
+    for cid in sorted({c for _, cs in shots.values() for c in cs}):
         ref = run_dir.parent.parent / "characters" / cid / REF_SHEET
         name = hashlib.sha256((salt + cid).encode()).hexdigest()[:12]
-        _clean(ref, None).save(out / "refs" / f"{name}.png")
+        _save(_clean(ref, None), out / "refs" / f"{name}.png")
     (out / "key.json").write_text(json.dumps(key, indent=2), encoding="utf-8")
-    names = sorted(key)
-    rng.shuffle(names)
-    _write_sheet(out / "sheet.csv", names)
+    _write_sheet(out / "sheet.csv", [w[0] for w in work])
     cols = ["psd", "usable_1_5", "lines_hold_up", "flats_leaks_founder", "notes"]
     with (out / "usability.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, cols)
@@ -151,23 +172,29 @@ def build_session(
         w.writerows(
             {"psd": f"{s}/{t}"} for s in shots for t in TARGETS
         )  # psd = "<shot_id>/<target>"
-    return out
+    out.rename(final)
+    return final
 
 
 def rerate_session(session: str, new: str, n: int, *, seed: int, root: Path | None = None) -> Path:
+    """Blind re-rate: fresh salt, new image names; key.json maps new name -> original name."""
     root = root or _default_root()
     src, dst = root / session, root / new
     key = json.loads((src / "key.json").read_text(encoding="utf-8"))
     picked = random.Random(seed).sample(sorted(key), n)
+    salt = secrets.token_hex(16)
     (dst / "images").mkdir(parents=True)
-    for name in picked:
-        shutil.copy(src / "images" / name, dst / "images" / name)
+    newkey: dict[str, str] = {}
+    for orig in picked:
+        name = hashlib.sha256((salt + orig).encode()).hexdigest()[:12] + ".png"
+        shutil.copy(src / "images" / orig, dst / "images" / name)
+        os.utime(dst / "images" / name, (STAMP, STAMP))
+        newkey[name] = orig
     shutil.copytree(src / "refs", dst / "refs")
-    shutil.copy(src / "salt.txt", dst / "salt.txt")
-    sub = {k: key[k] for k in picked}
-    (dst / "key.json").write_text(json.dumps(sub, indent=2), encoding="utf-8")
+    (dst / "salt.txt").write_text(salt, encoding="utf-8")
+    (dst / "key.json").write_text(json.dumps(newkey, indent=2), encoding="utf-8")
     (dst / "rerate_of.txt").write_text(session, encoding="utf-8")
-    _write_sheet(dst / "sheet.csv", picked)
+    _write_sheet(dst / "sheet.csv", list(newkey))
     return dst
 
 
@@ -204,10 +231,11 @@ def score_session(session: str, target: str | None, *, root: Path | None = None)
     for p in sorted(root.glob("*/rerate_of.txt")):
         if p.read_text(encoding="utf-8") != session:
             continue
+        remap = json.loads((p.parent / "key.json").read_text(encoding="utf-8"))
         for name, scores in _read_sheet(p.parent / "sheet.csv").items():
-            if name in first:
+            if remap[name] in first:
                 for d in BLIND_DIMS:
-                    diffs[d].append(abs(scores[d] - first[name][d]))
+                    diffs[d].append(abs(scores[d] - first[remap[name]][d]))
     mad = {d: mean(v) for d, v in diffs.items() if v}
     return RatingSummary(per_cell, mad, any(v > 1.0 for v in mad.values()))
 
@@ -234,7 +262,9 @@ def _panel(
     mine = [r for r in recs if r.shot_id == shot_id and r.stage != "baseline"]
     pick = json.loads((run_dir / "shots" / shot_id / "pick.json").read_text(encoding="utf-8"))
     lines = [r for r in mine if r.stage == "lines"]
-    picked = [r for r in lines if r.metrics.get("variant") == pick["lines"]] or lines[:1]
+    picked = [r for r in lines if r.metrics.get("variant") == pick["lines"]]
+    if not picked:
+        raise ValueError(f"{shot_id}: no lines record for picked variant {pick['lines']}")
     flats = [r.metrics for r in mine if r.stage == "flats"]
     text = [r.metrics for r in mine if r.stage == "text"]
     rows = [u for k, u in usab.items() if k.startswith(f"{shot_id}/")]
@@ -289,10 +319,12 @@ def _scene_row(scene: str, ps: list[dict[str, Any]]) -> list[object]:
     return [scene, len(ps), *(agg(c) for c in COLS)]
 
 
-def render_results(run_dir: Path, session: str, *, root: Path | None = None) -> str:
+def render_results(
+    run_dir: Path, session: str, *, root: Path | None = None, target: str | None = None
+) -> str:
     root = root or _default_root()
     recs, usab = _records(run_dir), _usability(root, session)
-    panels = [_panel(s, m["scene"], recs, run_dir, usab) for s, m in _shots(run_dir).items()]
+    panels = [_panel(s, sc, recs, run_dir, usab) for s, (sc, _) in _shots(run_dir).items()]
     scenes = [
         _scene_row(sc, [p for p in panels if p["scene"] == sc])
         for sc in dict.fromkeys(p["scene"] for p in panels)
@@ -303,7 +335,7 @@ def render_results(run_dir: Path, session: str, *, root: Path | None = None) -> 
         [[p["shot_id"], p["scene"], *(p[c] for c in COLS)] for p in panels],
     )
     if (root / session / "sheet.csv").exists():
-        s = score_session(session, None, root=root)
+        s = score_session(session, target, root=root)
         dims = [*BLIND_DIMS, "overall"]
         out += ["", "## Ratings (unblinded)", ""]
         out += _table(["cell", *dims], [[c, *(v[d] for d in dims)] for c, v in s.per_cell.items()])
@@ -311,10 +343,17 @@ def render_results(run_dir: Path, session: str, *, root: Path | None = None) -> 
     return "\n".join(out) + "\n"
 
 
-def write_results(path: Path, run_dir: Path, session: str, *, root: Path | None = None) -> None:
+def write_results(
+    path: Path,
+    run_dir: Path,
+    session: str,
+    *,
+    root: Path | None = None,
+    target: str | None = None,
+) -> None:
     """Rewrite only the generated block; the founder's verdict text around it stays."""
     root = root or _default_root()
-    block = f"{BEGIN}\n{render_results(run_dir, session, root=root)}{END}"
+    block = f"{BEGIN}\n{render_results(run_dir, session, root=root, target=target)}{END}"
     old = path.read_text(encoding="utf-8") if path.exists() else ""
     if BEGIN in old and END in old:
         head, rest = old.split(BEGIN, 1)
@@ -353,7 +392,7 @@ def main() -> None:
         print(rerate_session(a.session, a.new, a.n, seed=a.seed))
     else:
         print(json.dumps(score_session(a.session, a.target).__dict__, indent=2))
-        write_results(load_config().root / RESULTS, _run_dir(a.run), a.session)
+        write_results(load_config().root / RESULTS, _run_dir(a.run), a.session, target=a.target)
 
 
 if __name__ == "__main__":

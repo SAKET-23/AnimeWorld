@@ -17,6 +17,7 @@ SHOT_IDS = list(SCENES)
 SHOT_ID = SHOT_IDS[0]
 N_SHOTS = len(SHOT_IDS)
 GEN = {SHOT_IDS[0]: (64, 48), SHOT_IDS[1]: (48, 64), SHOT_IDS[2]: (60, 60)}
+PRD_SHOTSPEC = Path(__file__).parents[2] / "fixtures" / "contracts" / "shotspec_prd_trimmed.json"
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
 RUBRIC = "reports/spikes/0.1-rubric.md"
 DIMS = (
@@ -54,9 +55,10 @@ def make_run(tmp_path: Path, variants: bool = False) -> Path:
         sd = run / "shots" / sid
         (sd / "passes").mkdir(parents=True)
         w, h = GEN[sid]
-        (sd / "shot.json").write_text(
-            json.dumps({"scene": scene, "gen": [w, h], "characters": ["char_a"]})
-        )
+        spec = json.loads((PRD_SHOTSPEC).read_text())
+        spec.update(shot_id=sid, scene_id=scene)
+        spec["characters_in_shot"][0]["character_id"] = "char_a"
+        (sd / "shotspec.json").write_text(json.dumps(spec))
         Image.new("RGB", (w * 2, h * 2), (200, 30, 30)).save(
             sd / "passes" / "flatten_notext@out_manga.png"
         )
@@ -66,7 +68,9 @@ def make_run(tmp_path: Path, variants: bool = False) -> Path:
         Image.new("RGB", (w, h), (0, 0, 0)).save(sd / "passes" / "with_text@out_manga.png")  # decoy
         (run / "baseline").mkdir(exist_ok=True)
         for t in ("manga", "webtoon"):
-            Image.new("RGB", (w, h), (30, 30, 200)).save(run / "baseline" / f"{sid}_{t}.png")
+            Image.frombytes("RGB", (w, h), bytes(b | 32 for b in os.urandom(w * h * 3))).save(
+                run / "baseline" / f"{sid}_{t}.png"
+            )  # noisy like SDXL
         (sd / "pick.json").write_text(json.dumps({"lines": 3 if variants else 1}))
         n = 4 if variants else 1
         for k in range(1, n + 1):

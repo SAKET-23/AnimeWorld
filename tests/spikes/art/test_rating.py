@@ -75,6 +75,13 @@ def test_build_blind(tmp_path):
     assert {r["image"] for r in csv_rows(s / "sheet.csv")} == set(names)
 
 
+def test_no_size_or_time_leak(tmp_path):
+    _, _, s = _build(tmp_path)
+    for group in groups_by_shot_target(s).values():
+        assert len({(s / "images" / n).stat().st_size for n in group}) == 1
+    assert len({p.stat().st_mtime for p in (s / "images").iterdir()}) == 1
+
+
 def test_build_refuses_without_rubric(tmp_path):
     run = make_run(tmp_path)
     for repo in (
@@ -87,9 +94,10 @@ def test_build_refuses_without_rubric(tmp_path):
 
 
 def test_rerate_10(tmp_path):
-    _, root, _ = _build(tmp_path)
+    _, root, s = _build(tmp_path)
     r = rerate_session("fx", "re", 10, seed=2, root=root)
     assert len(csv_rows(r / "sheet.csv")) == 10 and len(list((r / "images").iterdir())) == 10
+    assert not {p.name for p in r.glob("images/*")} & {p.name for p in s.glob("images/*")}
 
 
 def test_score_math(tmp_path):
@@ -117,12 +125,12 @@ def test_mad_low_confidence(tmp_path):
     r = rerate_session("fx", "re", 10, seed=2, root=root)
     first = {row["image"]: row for row in csv_rows(s / "sheet.csv")}
     # shift one dimension by 1.2 on every shared image: that MAD alone exceeds 1.0
+    remap = json.loads((r / "key.json").read_text())  # new name -> original name
     fill_sheet(
         r / "sheet.csv",
         {
-            n: {d: float(first[n][d]) + (1.2 if d == "colour_tone" else 0.0) for d in DIMS}
-            for n in first
-            if n in {x["image"] for x in csv_rows(r / "sheet.csv")}
+            n: {d: float(first[o][d]) + (1.2 if d == "colour_tone" else 0.0) for d in DIMS}
+            for n, o in remap.items()
         },
     )
     out = score_session("fx", None, root=root)
