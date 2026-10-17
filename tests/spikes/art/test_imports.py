@@ -30,6 +30,7 @@ def test_device_sets_env_before_torch():
         for k, v in os.environ.items()
         if k not in {"HF_HUB_OFFLINE", "PYTORCH_ENABLE_MPS_FALLBACK"}
     }
+    env["HF_HUB_OFFLINE"] = "0"  # forced back to offline: licence.fetch is the only download path
     code = (
         "import os, sys; import studio.spikes.art.device as d;"
         "assert os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] == '1';"
