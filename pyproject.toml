@@ -23,6 +23,16 @@ spike = [
     "psd-tools>=1.25.0",
     "torch",
     "transformers>=5.20.1",
+    "diffusers>=0.32",
+    "accelerate",
+    "safetensors",
+    "opencv-python-headless",
+    "scikit-image",
+    "scipy",
+    "pytoshop",
+    "pillow",
+    "numpy",
+    "packaging",
 ]
 
 [tool.uv]
@@ -51,7 +61,7 @@ markers = [
 typeCheckingMode = "standard"
 strict = ["src"]
 include = ["src", "tests", "scripts"]
-exclude = []
+exclude = ["src/studio/spikes/art/blender"]
 
 [tool.ruff]
 line-length = 100

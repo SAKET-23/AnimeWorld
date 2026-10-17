@@ -319,9 +319,16 @@ def verified_dir(entry_id: str, subfolder: str = "") -> Path:
         except ValueError as exc:
             raise LicenceError(str(exc)) from exc
     path = ve.root / subfolder
+    if path.is_symlink():
+        raise UnregisteredWeightsError(f"{path} is a symlinked directory")
+    if not path.resolve().is_relative_to(ve.root.resolve()):  # a symlinked parent
+        raise UnregisteredWeightsError(f"{path} resolves outside {ve.root}")
     entry = next(e for e in load_register() if e.id == entry_id)
     allowed = {rf.sha256 for rf in entry.files}
-    for p in _weight_files(path):
+    found = _weight_files(path)
+    if not found:
+        raise UnregisteredWeightsError(f"no weight files found in {path}")
+    for p in found:
         if sha256_cached(p) not in allowed:
             raise UnregisteredWeightsError(f"{p} is not a registered file of entry {entry_id!r}")
     return path

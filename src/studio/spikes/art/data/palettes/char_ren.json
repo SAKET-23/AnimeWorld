@@ -1,0 +1,46 @@
+{
+ "webtoon": {
+  "A": {
+   "skin": "#E8C4A0",
+   "hair": "#1A1A1A",
+   "eyes": "#3A6EA5",
+   "mark": "#40A0D0",
+   "top": "#2F6B4F",
+   "bottom": "#33333F",
+   "shoes": "#5A4030",
+   "bandage": "#CFE0D0"
+  },
+  "B": {
+   "skin": "#E8C4A0",
+   "hair": "#1A1A1A",
+   "eyes": "#3A6EA5",
+   "mark": "#40A0D0",
+   "top": "#D8C020",
+   "bottom": "#6A4A2A",
+   "shoes": "#3A2A1A",
+   "bandage": "#CFE0D0"
+  }
+ },
+ "manga": {
+  "A": {
+   "skin": "#FFFFFF",
+   "hair": "#BFBFBF",
+   "eyes": "#101010",
+   "mark": "#606060",
+   "top": "#303030",
+   "bottom": "#505050",
+   "shoes": "#000000",
+   "bandage": "#808080"
+  },
+  "B": {
+   "skin": "#FFFFFF",
+   "hair": "#BFBFBF",
+   "eyes": "#101010",
+   "mark": "#606060",
+   "top": "#ECECEC",
+   "bottom": "#404040",
+   "shoes": "#000000",
+   "bandage": "#808080"
+  }
+ }
+}

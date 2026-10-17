@@ -1,0 +1,12 @@
+{
+ "id": "prop_sword",
+ "colour": {
+  "manga": "#707070",
+  "webtoon": "#C0C8D8"
+ },
+ "default_position": [
+  0.4,
+  0.0,
+  1.0
+ ]
+}
