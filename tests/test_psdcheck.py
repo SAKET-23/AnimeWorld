@@ -1,4 +1,3 @@
-# pyright: basic
 from pathlib import Path
 
 import pytest
@@ -62,3 +61,9 @@ def test_hidden_ja_visibility_mismatch_raises(tmp_path):
 def test_size_mismatch_raises(tmp_path):
     with pytest.raises(PsdLayerMismatch):
         verify_layers(make_psd(tmp_path, [S("Lines")]), [LayerSpec("Lines", True, 128, 128)])
+
+
+def test_actual_size_mismatch_raises(tmp_path):
+    path = make_psd(tmp_path, [LayerSpec("Lines", True, 32, 32)])
+    with pytest.raises(PsdLayerMismatch):
+        verify_layers(path, [S("Lines")])

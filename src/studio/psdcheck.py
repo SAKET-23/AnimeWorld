@@ -1,4 +1,3 @@
-# pyright: basic
 """CI-safe PSD round-trip checker: re-opens an exported .psd and diffs its layers."""
 
 from collections.abc import Sequence
@@ -24,9 +23,10 @@ def verify_layers(path: Path, expected: Sequence[LayerSpec]) -> None:
     """Raise PsdLayerMismatch unless the top-level layers match `expected`.
 
     `expected` is ordered BOTTOM-TO-TOP (psd-tools order), not as Photoshop's panel shows it.
-    Width/height are each layer's bounding-box size.
+    Width/height are each layer's bounding-box size. Only top-level layers are compared;
+    nested groups are not. A non-PSD or corrupt file raises psd-tools' own exception.
     """
-    psd = PSDImage.open(path)
+    psd = PSDImage.open(path)  # pyright: ignore[reportUnknownMemberType]
     actual = [LayerSpec(layer.name, layer.visible, layer.width, layer.height) for layer in psd]
     if actual == list(expected):
         return
