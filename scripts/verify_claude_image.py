@@ -52,6 +52,25 @@ def make_image(dir: Path) -> Path:
     return p
 
 
+def scrub(stdout: str) -> str:
+    """Blank session_id and uuid (any depth, any stream-json line) so fixtures are committable."""
+
+    def walk(x: object) -> object:
+        if isinstance(x, dict):
+            return {k: "SCRUBBED" if k in ("session_id", "uuid") else walk(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        return x
+
+    out = []
+    for line in stdout.splitlines():
+        try:
+            out.append(json.dumps(walk(json.loads(line)), separators=(",", ":")))
+        except json.JSONDecodeError:
+            out.append(line)
+    return "\n".join(out)
+
+
 def preflight_env() -> None:
     for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
         if os.environ.get(k):
@@ -168,7 +187,7 @@ def main() -> int:
     scope = scope_check()
     (workdir / "raw_first_stdout.json").write_text(runs[0]["stdout"])
     RAW_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    RAW_FIXTURE.write_text(runs[0]["stdout"])  # scrub by hand before committing (Step 3)
+    RAW_FIXTURE.write_text(scrub(runs[0]["stdout"]))  # raw copy stays in var/ only
     RESULT.parent.mkdir(parents=True, exist_ok=True)
     o = runs[0]["obj"]
     RESULT.write_text(

@@ -1,0 +1,60 @@
+{
+  "key": "97ae31de8905e22a67e30ecde299c948bd6d6ebe5b3adeda1b91009237f2eab2",
+  "request": {
+    "model": "sonnet",
+    "prompt": "Look at the attached image. Report the colour of the filled shape, whether it is on the left or right half of the image, and the digits written in the image.",
+    "schema": {
+      "properties": {
+        "shape_colour": {
+          "enum": [
+            "red",
+            "green",
+            "blue",
+            "black"
+          ],
+          "title": "Shape Colour",
+          "type": "string"
+        },
+        "shape_side": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "title": "Shape Side",
+          "type": "string"
+        },
+        "digits": {
+          "title": "Digits",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shape_colour",
+        "shape_side",
+        "digits"
+      ],
+      "title": "Answer",
+      "type": "object"
+    },
+    "image_sha256s": [
+      "0c5ca73d78acb0d3ba34dce911736dbfaf92a150e310ba65bac3163f3271879a"
+    ]
+  },
+  "reply": {
+    "raw_json": {
+      "shape_colour": "red",
+      "shape_side": "left",
+      "digits": "4071"
+    },
+    "usage": {
+      "model": "claude-sonnet-5-5",
+      "input_tokens": 4,
+      "output_tokens": 196,
+      "cache_read_tokens": 3839,
+      "cache_write_tokens": 4337,
+      "latency_ms": 5123.194666928612,
+      "replayed": false,
+      "cli_reported_cost_usd": 0.019989299999999998
+    }
+  }
+}
