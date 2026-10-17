@@ -1,19 +1,28 @@
 {
   "schema_version": "shotspec.v0",
   "shot_id": "ch04_p03_s02",
-  "scene_id": "scene_rooftop_duel",
   "panel_index": 2,
-  "source_text_span": {"chapter": 4, "paragraph_index": 12, "raw_text": "Kael lunged across the rooftop.", "lang": "en"},
-  "continuity_linkage": {"previous_shot_id": "ch04_p03_s01", "line_of_action_axis_deg": 90.0},
-  "scene_environment": {"location_id": "loc_rooftop", "set_uri": "sets/rooftop.glb", "mood_lighting": "dusk", "key_light_dir": [0.5, -0.5, 0.7]},
-  "camera_spec": {"shot_type": "medium", "focal_length_mm": 35.0, "position_xyz": [3.0, -4.0, 1.6], "look_at_xyz": [0.0, 0.0, 1.4], "roll_deg": 0.0},
+  "scene_id": "ch04_scene02",
+  "source_text_span": {"chapter": 4, "paragraph_index": 14, "lang": "en",
+    "raw_text": "Kael parried the overhead slash on the spiral staircase, his torn black cloak whipping left."},
+  "continuity_linkage": {"previous_shot_id": "ch04_p03_s01", "line_of_action_axis_deg": 45.0},
+  "scene_environment": {"location_id": "loc_clocktower_stairs_01",
+    "set_uri": "world_bible/locations/clocktower_stairs.blend",
+    "mood_lighting": "night_rain_cool", "key_light_dir": [0.5, -0.3, 0.8]},
+  "camera_spec": {"shot_type": "medium_full_low_angle", "focal_length_mm": 24,
+    "position_xyz": [1.2, -2.8, 0.9], "look_at_xyz": [0.0, 0.0, 1.4], "roll_deg": -12.0},
   "characters_in_shot": [
-    {"character_id": "char_kael", "state_id": "state_default", "stage_position_xyz": [0.0, 0.0, 0.0], "facing_deg": 180.0, "pose": "lunge", "expression": "determined", "expression_mode": "normal", "screen_bbox_norm": [0.1, 0.2, 0.6, 0.9]}
+    {"character_id": "char_kael_01", "state_id": "kael_state_ch04",
+     "stage_position_xyz": [-0.4, 0.0, 0.0], "facing_deg": 35.0,
+     "pose": "parry_upward_two_handed_sword_right", "expression": "fierce_gritted_teeth",
+     "expression_mode": "normal", "screen_bbox_norm": [0.10, 0.20, 0.60, 0.95]}
   ],
-  "props_in_shot": ["prop_sword"],
+  "props_in_shot": ["prop_crimson_katana_02"],
   "dialogue_and_sfx": [
-    {"type": "shout", "speaker_id": "char_kael", "text": {"en": "Too slow!", "ja": "遅い！"}, "reading_order_index": 0, "safe_zone_bbox_norm": [0.6, 0.05, 0.95, 0.3]},
-    {"type": "sfx", "text": {"en": "WHOOSH", "ja": "ヒュッ"}, "style": "impact"}
+    {"type": "shout", "speaker_id": "char_kael_01", "text": {"en": "Too slow!", "ja": "遅い！"},
+     "reading_order_index": 1, "safe_zone_bbox_norm": [0.05, 0.05, 0.32, 0.25]},
+    {"type": "sfx", "text": {"en": "CLANG", "ja": "ガキン"}, "style": "impact_jagged"}
   ],
-  "generation": {"style_profile_id": null, "seed": 1234, "model_hashes": {"base": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}
+  "generation": {"style_profile_id": "style_series_main", "seed": 82731,
+    "model_hashes": {"line": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "identity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}
 }

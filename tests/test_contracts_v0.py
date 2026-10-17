@@ -155,3 +155,12 @@ def test_deliberate_axis_cross_default_and_roundtrip():
 
 def test_json_schema_exports():
     assert ShotSpec.model_json_schema()["properties"]["schema_version"]
+
+
+def test_sfx_with_dialogue_type_rejected():
+    d = load("shotspec")
+    d["dialogue_and_sfx"][1]["type"] = (
+        "speech"  # Sfx payload (style, no speaker) tagged as Dialogue
+    )
+    with pytest.raises(ValidationError):
+        ShotSpec.model_validate(d)

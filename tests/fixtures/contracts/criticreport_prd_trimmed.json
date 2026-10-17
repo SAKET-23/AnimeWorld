@@ -3,12 +3,19 @@
   "shot_id": "ch04_p03_s02",
   "iteration_attempt": 1,
   "overall_verdict": "NEEDS_REPAIR",
-  "deterministic_checks": {"schema_valid": true, "camera_180_axis_passed": true, "flats_match_colour_keys": null, "bubble_face_occlusion_ratio": 0.02},
-  "alignment_scores": {"characters": 0.9, "action": 0.7, "scene": 0.8, "composition": null, "relationships": null},
-  "identity_scores": {"char_kael": 0.81},
-  "targeted_vqa": [{"question": "Is Kael injured?", "answer": "no", "expected": "yes", "target_entity": "char_kael"}],
-  "detected_defects": [{"defect_code": "ERR_STATE_MISSING_INJURY", "severity": "MEDIUM", "failed_dimension": "state", "target_entity": "char_kael", "description": "Injury missing", "detected_by": "vqa",
-    "grounding": {"method": "sam2", "bbox_norm": [0.1, 0.2, 0.4, 0.5], "mask_uri": null}}],
-  "model_versions": {"vlm": "qwen3_vl_8b_4bit"},
-  "cost_usd": 0.0
+  "deterministic_checks": {"schema_valid": true, "camera_180_axis_passed": true,
+    "flats_match_colour_keys": true, "bubble_face_occlusion_ratio": 0.0},
+  "alignment_scores": {"characters": 0.68, "action": 0.89, "scene": 0.91, "composition": 0.86, "relationships": 0.84},
+  "identity_scores": {"char_kael_01": 0.91},
+  "targeted_vqa": [{"question": "Is the left forearm bandaged?", "answer": "no", "expected": "yes", "target_entity": null}],
+  "detected_defects": [
+    {"defect_code": "ERR_STATE_MISSING_INJURY", "severity": "HIGH", "failed_dimension": "characters",
+     "target_entity": "char_kael_01",
+     "description": "Bandaged left forearm from kael_state_ch04 is missing.",
+     "detected_by": "vqa",
+     "grounding": {"method": "vlm_grounding+sam", "bbox_norm": [0.28, 0.42, 0.41, 0.58],
+                   "mask_uri": "chapters/ch04/.work/s02/a1/defect_01.png"}}
+  ],
+  "model_versions": {"captioner": "qwen3-vl-8b@…", "embedder": "qwen3-embedding-0.6b@…", "identity": "ccip@…"},
+  "cost_usd": 0.031
 }

@@ -1,13 +1,25 @@
 {
   "schema_version": "characterpack.v0",
-  "character_id": "char_kael",
-  "canonical_name": "Kael",
+  "character_id": "char_kael_01",
+  "canonical_name": "Kaelen Vance",
   "importance_tier": "A",
   "canonical_source": "2d",
-  "physical_invariants": {"height_cm": 178.0, "eye_colour_hex": "#2E86AB", "hair_colour_hex": "#1B1B1B", "hair_style": "short_spiky",
-    "permanent_marks": [{"type": "scar", "location": "left_cheek", "added_at_chapter": 2}]},
-  "design_2d": {"version": 1, "turnaround_uris": {"front": "chars/kael/front.png", "side": "chars/kael/side.png"}, "expression_sheet_uri": null},
-  "model_artifacts": {"identity_embedding_uri": null},
-  "temporal_states": [{"state_id": "state_default", "valid_from_chapter": 1, "valid_to_chapter": null, "wardrobe_item_ids": ["coat_01"], "equipped_props": ["prop_sword"], "active_injuries": []}],
-  "accessories": [{"item_id": "prop_sword", "attach_bone": "hand_r"}]
+  "physical_invariants": {
+    "height_cm": 178, "eye_colour_hex": "#2E86AB", "hair_colour_hex": "#1A1A2E",
+    "hair_style": "short_messy",
+    "permanent_marks": [{"type": "diagonal_scar", "location": "right_cheek", "added_at_chapter": 1}]
+  },
+  "design_2d": {
+    "version": 3,
+    "turnaround_uris": {"front": "world_bible/kael/2d/front.png", "three_quarter": "world_bible/kael/2d/3q.png",
+                        "side": "world_bible/kael/2d/side.png", "back": "world_bible/kael/2d/back.png"},
+    "expression_sheet_uri": "world_bible/kael/2d/expressions.png"
+  },
+  "model_artifacts": {"identity_embedding_uri": "world_bible/kael/models/ccip_v3.bin"},
+  "temporal_states": [
+    {"state_id": "kael_state_ch04", "valid_from_chapter": 4, "valid_to_chapter": null,
+     "wardrobe_item_ids": ["outfit_black_cloak_torn"], "equipped_props": ["prop_crimson_katana_02"],
+     "active_injuries": ["bandaged_left_forearm"]}
+  ],
+  "accessories": [{"item_id": "prop_crimson_katana_02", "attach_bone": "hand_r"}]
 }
