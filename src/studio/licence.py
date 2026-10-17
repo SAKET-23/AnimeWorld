@@ -321,6 +321,8 @@ def verified_dir(entry_id: str, subfolder: str = "") -> Path:
     path = ve.root / subfolder
     if path.is_symlink():
         raise UnregisteredWeightsError(f"{path} is a symlinked directory")
+    if not path.resolve().is_relative_to(ve.root.resolve()):  # a symlinked parent
+        raise UnregisteredWeightsError(f"{path} resolves outside {ve.root}")
     entry = next(e for e in load_register() if e.id == entry_id)
     allowed = {rf.sha256 for rf in entry.files}
     found = _weight_files(path)

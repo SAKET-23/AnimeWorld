@@ -437,6 +437,14 @@ def test_verified_dir_rejects_symlinked_subfolder(tmp_path, tmp_config, monkeypa
         verified_dir("a", "alink")
 
 
+def test_verified_dir_rejects_symlinked_parent(tmp_path, tmp_config, monkeypatch):
+    snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    _write(tmp_path / "outside" / "a" / "w.safetensors", b"a" * 64)  # a registered file, outside
+    (snap / "ext").symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(UnregisteredWeightsError, match="outside"):
+        verified_dir("a", "ext/a")
+
+
 def test_verified_dir_rejects_weightless_dir(tmp_path, tmp_config, monkeypatch):
     snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
     _write(snap / "cfg" / "config.json", b"{}")
