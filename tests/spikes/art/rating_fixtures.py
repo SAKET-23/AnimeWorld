@@ -68,7 +68,7 @@ def make_run(tmp_path: Path, variants: bool = False) -> Path:
         Image.new("RGB", (w, h), (0, 0, 0)).save(sd / "passes" / "with_text@out_manga.png")  # decoy
         (run / "baseline").mkdir(exist_ok=True)
         for t in ("manga", "webtoon"):
-            Image.frombytes("RGB", (w, h), bytes(b | 32 for b in os.urandom(w * h * 3))).save(
+            Image.frombytes("RGB", (w, h), bytes(64 + b % 128 for b in os.urandom(w * h * 3))).save(
                 run / "baseline" / f"{sid}_{t}.png"
             )  # noisy like SDXL
         (sd / "pick.json").write_text(json.dumps({"lines": 3 if variants else 1}))
