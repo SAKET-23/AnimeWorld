@@ -12,6 +12,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = ["ruff", "pyright", "pytest", "pillow", "huggingface-hub"]
 spike = [
+    "psd-tools>=1.25.0",
     "torch",
     "transformers>=5.20.1",
 ]
