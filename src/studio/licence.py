@@ -398,8 +398,10 @@ def fetch(
     if not entry.files:
         raise LicenceError(f"entry {entry_id!r} has no files to fetch")
     if entry.source is not None:
+        # source names files[0]; the entry's other files sit beside it under the same root
         local = repo_root() / entry.source.removeprefix("repo:")
-        paths = [(entry.files[0].name, local)]  # repo-sourced entries hold one committed file
+        base = _root_of(local, entry.files[0].name)
+        paths = [(f.name, base / f.name) for f in entry.files]
     else:
         assert entry.revision is not None  # enforced by LicenceEntry
         repo, dest = _hf_repo(entry.source_url), _hf_dest()

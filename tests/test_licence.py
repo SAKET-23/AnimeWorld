@@ -510,6 +510,19 @@ def test_fetch_skips_download_for_repo_sourced(tmp_path, tmp_config, monkeypatch
     assert _recorded(tmp_path, reg[0].id) == str(tmp_path)
 
 
+def test_fetch_repo_sourced_covers_every_file(tmp_path, tmp_config, monkeypatch):
+    tmp_config(var_dir_toml(tmp_path))
+    monkeypatch.setattr(licence, "repo_root", lambda: tmp_path)
+    reg = one_entry(
+        tmp_path / "fonts",
+        {"a.otf": b"a" * 64, "b.otf": b"b" * 64},
+        source="repo:fonts/a.otf",
+    )
+    (tmp_path / "fonts" / "b.otf").write_bytes(b"tampered")
+    with pytest.raises(UnregisteredWeightsError, match="b.otf"):
+        fetch(reg[0].id, register=reg, download=lambda *a: pytest.fail("downloaded"))
+
+
 def test_fetch_keeps_other_records(tmp_path, tmp_config):
     tmp_config(var_dir_toml(tmp_path))
     cache = tmp_path / "cache"
