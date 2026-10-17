@@ -58,3 +58,20 @@ def test_screentone_gated_by_mask() -> None:
     m = np.zeros((100, 100), np.uint8)
     m[:, 50:] = 1
     assert not screentone(m, 600, 60.0, 45.0)[:, :50, 3].any()
+
+
+def test_manga_shadows_are_neutral_grey() -> None:
+    m = np.array([[0, 1, 2]], np.uint8)
+    out = shadows_layer(m, "manga")
+    for px in (out[0, 1], out[0, 2]):
+        assert px[0] == px[1] == px[2] and px[3] == 255
+    assert out[0, 2, 0] < out[0, 1, 0]  # core darker than shadow
+    assert (shadows_layer(m, "webtoon") == shadows_layer(m)).all()  # webtoon keeps its tint
+
+
+def test_signatures_match_outline() -> None:
+    from typing import Literal, get_type_hints
+
+    assert get_type_hints(shade)["steps"] == Literal[1, 2]
+    m = np.ones((60, 60), np.uint8)
+    assert (screentone(m) == screentone(m, dpi=600, lpi=60.0, angle_deg=45.0)).all()
