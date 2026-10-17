@@ -1,0 +1,12 @@
+[paths]
+var_dir = "var"
+licence_register = "licences/register.toml"
+prices = "config/prices.toml"
+
+[router]
+backend = "replay"
+model = "sonnet"
+image_mode = "path"
+timeout_s = 300
+max_turns = 4
+replay_dir = "tests/fixtures/replay"

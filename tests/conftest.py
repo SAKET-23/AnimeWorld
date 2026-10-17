@@ -44,3 +44,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             else:
                 continue
             item.add_marker(pytest.mark.skip(reason=reason))
+
+
+@pytest.fixture
+def tmp_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Write TOML text to a temp file and point STUDIO_CONFIG at it."""
+
+    def write(text: str) -> Path:
+        p = tmp_path / "studio.toml"
+        p.write_text(text, encoding="utf-8")
+        monkeypatch.setenv("STUDIO_CONFIG", str(p))
+        return p
+
+    return write
