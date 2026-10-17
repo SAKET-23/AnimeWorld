@@ -26,7 +26,7 @@ The spec is [docs/Master_PRD_and_Technical_Specification_v2.0.pdf](docs/Master_P
 
 ## Where we are: phase and scope fence
 
-The repo currently holds only the PRD, the phase plan and Claude Code setup. The Phase 0.0 code is built; the real commands are in [Commands](#commands) below. Don't invent others.
+The repo holds the Phase 0.0 foundations code (`src/studio/`, tests, CI) and the Claude Code setup; the PRD and phase plans live in the git-ignored `docs/`. The real commands are in [Commands](#commands) below. Don't invent others.
 
 **The build plan lives in [docs/phase/](docs/phase/README.md).** Read the current phase's doc before starting work. The stack is in [tech-stack.md](docs/phase/tech-stack.md); prerequisites are in [prerequisites.md](docs/phase/prerequisites.md). How the project is actually being built differs from the PRD's team assumptions:
 
