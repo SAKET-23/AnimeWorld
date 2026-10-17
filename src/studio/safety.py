@@ -14,7 +14,6 @@ from PIL import Image
 
 from studio.licence import verified, verify_weights
 
-
 ENTRY_ID = "safety_classifier"
 
 
