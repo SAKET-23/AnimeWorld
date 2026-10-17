@@ -2,10 +2,13 @@
 
 import base64
 import json
+import shutil
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
 from typing import Any, cast
 
 from studio.config import RouterConfig
@@ -37,7 +40,7 @@ class ClaudeCliBackend:
             return [
                 "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                 "--verbose", "--model", req.model, "--tools", "", "--json-schema", schema,
-                "--no-session-persistence",
+                "--restricted", "--strict-mcp-config", "--no-session-persistence",
             ]  # fmt: skip
         argv = [
             "claude", "-p", self._prompt(req), "--output-format", "json", "--model", req.model,
@@ -67,11 +70,23 @@ class ClaudeCliBackend:
         blocks.append({"type": "text", "text": req.prompt})
         return json.dumps({"type": "user", "message": {"role": "user", "content": blocks}}) + "\n"
 
+    def _stage(self, req: LlmRequest, cwd: Path) -> LlmRequest:
+        """Copy the images into a private dir so --add-dir grants Read on them, not siblings."""
+        if self.cfg.image_mode == "stream_json" or not req.image_paths:
+            return req
+        d = cwd / "images"
+        d.mkdir()
+        staged = [d / f"{i}{p.suffix.lower()}" for i, p in enumerate(req.image_paths)]
+        for src, dst in zip(req.image_paths, staged, strict=True):
+            shutil.copyfile(src, dst)
+        return replace(req, image_paths=tuple(staged))
+
     def complete(self, req: LlmRequest) -> LlmReply:
-        argv, stdin = self.build_argv(req), self._stdin(req)
         start = time.monotonic()
         try:
             with tempfile.TemporaryDirectory() as cwd:
+                argv = self.build_argv(self._stage(req, Path(cwd).resolve()))
+                stdin = self._stdin(req)
                 p = self._run(
                     argv, cwd=cwd, input=stdin, capture_output=True, text=True,
                     timeout=self.cfg.timeout_s, check=False,
@@ -134,5 +149,5 @@ def parse_stdout(stdout: str, latency_ms: float) -> LlmReply:
             ],
             main,
         )
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, IndexError) as e:
         raise BackendError(f"unexpected usage shape in claude output: {e!r}") from e

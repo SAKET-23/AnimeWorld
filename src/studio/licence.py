@@ -403,7 +403,7 @@ def fetch(
         base = _root_of(local, entry.files[0].name)
         paths = [(f.name, base / f.name) for f in entry.files]
     else:
-        assert entry.revision is not None  # enforced by LicenceEntry
+        assert entry.revision is not None  # nosec B101
         repo, dest = _hf_repo(entry.source_url), _hf_dest()
         paths = [(f.name, download(repo, entry.revision, f.name, dest)) for f in entry.files]
     roots = {_root_of(p, n) for n, p in paths}

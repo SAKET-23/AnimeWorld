@@ -10,7 +10,15 @@ requires = ["uv_build>=0.12.2,<0.13.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["ruff", "pyright", "pytest", "pillow", "huggingface-hub"]
+dev = [
+    "ruff",
+    "pyright",
+    "pytest",
+    "pillow",
+    "huggingface-hub",
+    "bandit>=1.9.4",
+    "pip-audit>=2.10.1",
+]
 spike = [
     "psd-tools>=1.25.0",
     "torch",
@@ -47,3 +55,8 @@ exclude = []
 
 [tool.ruff]
 line-length = 100
+
+[tool.bandit]
+# B404/B603: subprocess is only called with fixed list argv, never shell=True.
+# B607: `git` and `blender` are resolved from PATH by design (local dev tool).
+skips = ["B404", "B603", "B607"]

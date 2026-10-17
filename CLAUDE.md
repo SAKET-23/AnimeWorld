@@ -247,6 +247,8 @@ uv run pytest                           # tests; max/manual/weights/blender skip
 uv run pytest tests/test_x.py::test_name        # a single test
 uv run pytest --run-max -m max          # live Claude Max calls (spends quota)
 uv run pytest -m weights                # weights tests (need downloaded, signed-off entries)
+uv run bandit -c pyproject.toml -r src scripts  # SAST (CI "security" job; CodeQL runs on GitHub)
+uv run pip-audit --skip-editable        # dependency CVE audit
 uv run python -m studio.licence fetch <id>      # the only weights download path
 uv run python -m studio.runrec var/runs/<run_id>  # summarise a run
 ```
