@@ -21,6 +21,7 @@ from studio.licence import (
     resolve_weights,
     sha256_cached,
     verified,
+    verified_dir,
     verify_weights,
 )
 
@@ -390,6 +391,66 @@ def test_verified_files_are_resolved(tmp_path, tmp_config):
     assert all(p == p.resolve() for p in verified("m1").files.values())
 
 
+def _shared_snapshot(tmp_path, tmp_config, monkeypatch) -> Path:
+    """Entries a and b downloaded into one snapshot, sharing config.json (C27)."""
+    snap = tmp_path / "snap"
+    shared = {"config.json": b"{}"}
+    reg = make_register(
+        snap,
+        [
+            {"id": "a", "revision": "r", "files": {**shared, "a/w.safetensors": b"a" * 64}},
+            {"id": "b", "revision": "r", "files": {**shared, "b/w.safetensors": b"b" * 64}},
+        ],
+    )
+    monkeypatch.setattr(licence, "load_register", lambda path=None: reg)
+    tmp_config(var_dir_toml(tmp_path))
+    record = {"a": {"root": str(snap)}, "b": {"root": str(snap)}}
+    _write(tmp_path / "cache" / "downloaded.json", json.dumps(record).encode())
+    return snap
+
+
+def test_verified_dir_on_shared_snapshot(tmp_path, tmp_config, monkeypatch):
+    snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    assert verified_dir("a", "a") == snap / "a"
+    assert verified_dir("b", "b") == snap / "b"
+    with pytest.raises(UnregisteredWeightsError):  # root holds b's weights, not a's
+        verified_dir("a")
+
+
+def test_verified_dir_rejects_extra_weight(tmp_path, tmp_config, monkeypatch):
+    snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    _write(snap / "a" / "nested" / "extra.bin", b"x" * 64)
+    with pytest.raises(UnregisteredWeightsError):
+        verified_dir("a", "a")
+
+
+def test_verified_dir_rejects_symlinked_subdir(tmp_path, tmp_config, monkeypatch):
+    snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    (snap / "a" / "link").symlink_to(snap / "b", target_is_directory=True)
+    with pytest.raises(UnregisteredWeightsError):
+        verified_dir("a", "a")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_verified_dir_unreadable_subdir_raises(tmp_path, tmp_config, monkeypatch):
+    snap = _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    locked = snap / "a" / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        with pytest.raises(LicenceError, match="cannot read"):
+            verified_dir("a", "a")
+    finally:
+        locked.chmod(0o700)
+
+
+@pytest.mark.parametrize("sub", ["../b", "/abs", "missing"])
+def test_verified_dir_bad_subfolder_raises(tmp_path, tmp_config, monkeypatch, sub):
+    _shared_snapshot(tmp_path, tmp_config, monkeypatch)
+    with pytest.raises(LicenceError):
+        verified_dir("a", sub)
+
+
 # ---- Task 12: fetch / print-hashes / offline loaders ----
 
 
@@ -487,6 +548,18 @@ def test_print_hashes_needs_no_register(tmp_path):
     assert out == {"w.safetensors": hashlib.sha256(b"w" * 8).hexdigest()}
 
 
+def test_print_hashes_uses_probe_cache_not_fetch_cache(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    seen = []
+
+    def dl(r, rev, n, dest):
+        seen.append(dest)
+        return _write(tmp_path / "probe" / n, b"w")
+
+    print_hashes("org/repo", "main", ["w.safetensors"], download=dl)
+    assert seen == [tmp_path / "hf_probe"]
+
+
 def test_fetch_refuses_unregistered_hash(tmp_path, tmp_config):
     tmp_config(var_dir_toml(tmp_path))
     reg = one_entry(tmp_path, {"w.safetensors": b"w" * 1024}, signed=True)
@@ -568,9 +641,8 @@ def test_cli_print_hashes_emits_toml(tmp_path, capsys):
 
 
 # Each loader takes the VerifiedEntry and imports its library inside the call (CI has no mac
-# group, C27). File loaders use ve.files[<registered name>]; directory loaders get the directory
-# that holds this entry's files. Founder step: register entries so that directory holds no
-# unregistered weights (C26).
+# group, C27). File loaders use ve.files[<registered name>]; directory loaders load from
+# verified_dir, which refuses any weight file in that directory that isn't this entry's (C26).
 def _imp(module: str):
     import importlib
 
@@ -580,7 +652,7 @@ def _imp(module: str):
 def _hf(module: str, cls: str, subfolder: str = ""):
     def load(ve: VerifiedEntry):
         return getattr(_imp(module), cls).from_pretrained(
-            ve.root / subfolder, local_files_only=True
+            verified_dir(ve.id, subfolder), local_files_only=True
         )
 
     return load
@@ -604,7 +676,7 @@ LOADERS = {
     "ccip_onnx": lambda ve: _imp("onnxruntime").InferenceSession(str(_registered(ve, ".onnx"))),
     "sam2_hiera_small": _hf("transformers", "Sam2Model"),
     "qwen3_embedding_0_6b": _hf("transformers", "AutoModel"),
-    "qwen3_vl_8b_4bit": lambda ve: _imp("mlx_vlm").load(str(ve.root)),
+    "qwen3_vl_8b_4bit": lambda ve: _imp("mlx_vlm").load(str(verified_dir(ve.id))),
     "safety_classifier": _hf("transformers", "AutoModelForImageClassification"),
 }
 HF_LOADABLE_IDS = [

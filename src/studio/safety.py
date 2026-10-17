@@ -1,8 +1,8 @@
-"""Safety classifier wrapper. Phase 0 logs and never blocks (docs/safety-policy.md).
+"""Safety classifier wrapper. Phase 0 logs and never blocks (project safety policy, founder-held).
 
 Candidate: Falconsai/nsfw_image_detection (ViT image classifier; founder sign-off pending).
 Labels: "normal", "nsfw". `score` is the softmax probability of the predicted label.
-Callers log the verdict in a RunWriter stage named "safety" (see docs/safety-policy.md).
+Callers log the verdict in a RunWriter stage named "safety".
 """
 
 import importlib
@@ -12,7 +12,7 @@ from typing import Any
 
 from PIL import Image
 
-from studio.licence import verified, verify_weights
+from studio.licence import verified, verified_dir, verify_weights
 
 ENTRY_ID = "safety_classifier"
 
@@ -27,9 +27,8 @@ class SafetyVerdict:
 def classify(image: Path, *, model_dir: Path | None = None) -> SafetyVerdict:
     # verify before any heavy import or load (C26)
     if model_dir is None:
-        entry = verified(ENTRY_ID)
-        verify_weights(entry.root)  # every-file mode: loading from root needs no stray weights
-        root, model_hash = entry.root, entry.hash_ref
+        model_hash = verified(ENTRY_ID).hash_ref
+        root = verified_dir(ENTRY_ID)  # loading from a directory: no weights but this entry's
     else:
         root, model_hash = model_dir, verify_weights(model_dir).hash_ref
 

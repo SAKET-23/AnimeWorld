@@ -224,6 +224,21 @@ def _check_signed(entry: LicenceEntry) -> None:
         raise NotSignedOffError(f"entry {entry.id!r} is registered but not signed off")
 
 
+def _walk_error(exc: OSError) -> None:
+    raise LicenceError(f"cannot read {exc.filename}: {exc}") from exc
+
+
+def _weight_files(path: Path) -> list[Path]:
+    """Weight-like files under `path`; symlinked subdirectories and unreadable dirs raise."""
+    found: list[Path] = []
+    for root, dirs, files in os.walk(path, onerror=_walk_error, followlinks=False):
+        for d in dirs:
+            if (Path(root) / d).is_symlink():
+                raise UnregisteredWeightsError(f"{Path(root) / d} is a symlinked directory")
+        found += [Path(root) / f for f in files if _is_weight(f)]
+    return found
+
+
 def verify_weights(
     path: Path, *, register: list[LicenceEntry] | None = None, entry_id: str | None = None
 ) -> VerifiedWeights:
@@ -255,12 +270,7 @@ def verify_weights(
         return VerifiedWeights(entry, hashes, _hash_ref(pairs))
 
     if path.is_dir():
-        found: list[Path] = []
-        for root, dirs, files in os.walk(path, followlinks=False):
-            for d in dirs:
-                if (Path(root) / d).is_symlink():
-                    raise UnregisteredWeightsError(f"{Path(root) / d} is a symlinked directory")
-            found += [Path(root) / f for f in files if _is_weight(f)]
+        found = _weight_files(path)
         if not found:
             raise UnregisteredWeightsError("no weight files found")
         named = sorted((p.relative_to(path).as_posix(), p) for p in found)
@@ -294,6 +304,27 @@ def verified(entry_id: str) -> VerifiedEntry:
     v = verify_weights(root, entry_id=entry_id)
     files = {rf.name: (root / rf.name).resolve() for rf in v.entry.files}
     return VerifiedEntry(entry_id, root, files, v.hash_ref)
+
+
+def verified_dir(entry_id: str, subfolder: str = "") -> Path:
+    """`verified(entry_id).root / subfolder`, once every weight-like file in it is this entry's.
+
+    For loaders that take a directory (C26). Unlike every-file `verify_weights`, files of
+    other entries elsewhere in a shared snapshot (C27) don't matter; only this directory does.
+    """
+    ve = verified(entry_id)
+    if subfolder:
+        try:
+            _safe_relative(subfolder)
+        except ValueError as exc:
+            raise LicenceError(str(exc)) from exc
+    path = ve.root / subfolder
+    entry = next(e for e in load_register() if e.id == entry_id)
+    allowed = {rf.sha256 for rf in entry.files}
+    for p in _weight_files(path):
+        if sha256_cached(p) not in allowed:
+            raise UnregisteredWeightsError(f"{p} is not a registered file of entry {entry_id!r}")
+    return path
 
 
 def resolve_weights(entry_id: str) -> Path:
@@ -412,7 +443,8 @@ def print_hashes(
             names += [n for n in list_files(repo, revision) if n.startswith(f)]
         else:
             names.append(f)
-    dest = _hf_dest()
+    # separate cache: probe downloads must never land in fetch's snapshot dir (C26)
+    dest = load_config().paths.var_dir / "hf_probe"
     return {n: sha256_cached(download(repo, revision, n, dest)) for n in names}
 
 
