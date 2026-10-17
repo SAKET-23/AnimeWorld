@@ -10,6 +10,7 @@ from studio.licence import load_register
 from studio.spikes.art.data import (
     BONES,
     GEN_BUCKETS,
+    SET_COLOUR,
     SHOT_TYPE_NAMES,
     load_palette,
     load_pose,
@@ -96,3 +97,42 @@ def test_fonts_toml_ids_registered():
 def test_tategaki_exclaim_rules():
     m = json.loads(TATEGAKI.read_text())
     assert {"！", "？", "…"} <= set(m["kinsoku_no_start"]) and {"！", "？"} <= set(m["upright"])
+
+
+CIDS = ("char_aiko", "char_ren", "char_mei")
+
+
+def _dist(a: str, b: str) -> int:
+    return max(abs(int(a[i : i + 2], 16) - int(b[i : i + 2], 16)) for i in (1, 3, 5))
+
+
+def _prop_colours(target):
+    return {f.stem: json.loads(f.read_text())["colour"][target] for f in PROPS.glob("*.json")}
+
+
+@pytest.mark.parametrize("cid", CIDS)
+@pytest.mark.parametrize("target", ["manga", "webtoon"])
+@pytest.mark.parametrize("outfit", ["A", "B"])
+def test_palette_parts_separable(cid, target, outfit):
+    p = load_palette(cid, target, outfit)
+    named = {**p, "SET": SET_COLOUR[target], **_prop_colours(target)}
+    names = sorted(named)
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            assert _dist(named[a], named[b]) >= 16, (a, b)
+    assert all(_dist(p["bandage"], p[k]) >= 24 for k in ("skin", "top", "bottom"))
+
+
+@pytest.mark.parametrize("target", ["manga", "webtoon"])
+@pytest.mark.parametrize("outfit", ["A", "B"])
+def test_palettes_separable_across_characters(target, outfit):
+    ps = {c: load_palette(c, target, outfit) for c in CIDS}
+    parts = ("top", "hair") if target == "webtoon" else ("top",)
+    for part in parts:
+        for i, a in enumerate(CIDS):
+            for b in CIDS[i + 1 :]:
+                assert _dist(ps[a][part], ps[b][part]) >= 24, (part, a, b)
+
+
+def test_bones_json_matches_bones():
+    assert json.loads((DATA / "bones.json").read_text()) == list(BONES)
