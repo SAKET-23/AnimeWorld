@@ -1,0 +1,15 @@
+# Licence register (I§3, SD-00-03). Humans edit this file; the code never writes it.
+# A weights file loads only if its sha256 is listed here AND the entry has a signoff.
+# kind = model | adapter | embedder | classifier | asset | font | service
+# Entries are added by Task 12 (model ids) and Task 15 (assets); signoff is a founder step.
+
+[[entry]]
+id = "claude_cli"
+kind = "service"
+name = "Claude via the claude CLI"
+source_url = "https://www.anthropic.com/claude"
+licence = "Anthropic Commercial Terms"
+commercial_use = true
+training_data_provenance = "unknown (proprietary hosted service)"
+notes = "Registered for the record; the loader never verifies services."
+files = []
