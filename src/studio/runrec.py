@@ -4,19 +4,23 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from studio.config import Config, load_config
+
+if TYPE_CHECKING:
+    from studio.cost import PriceTable
 
 
 class LlmUsage(BaseModel):
@@ -80,7 +84,8 @@ class StageDraft:
         try:
             yield
         finally:
-            _sync_mps()  # C16: MPS is async; sync before reading the clock
+            with suppress(Exception):  # a failed sync must not mask the body's error
+                _sync_mps()  # C16: MPS is async; sync before reading the clock
             self.gpu_sec += time.perf_counter() - t0
 
     @contextmanager
@@ -104,7 +109,11 @@ def _sync_mps() -> None:
 def _git_sha() -> str:
     try:
         r = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=Path(__file__).resolve().parents[2],
         )
         return r.stdout.strip() or "unknown"
     except (OSError, subprocess.CalledProcessError):
@@ -152,9 +161,12 @@ class RunWriter:
         self.run_dir = run_dir
         self._cfg = cfg
         self._versions = _versions()
+        self._prices: PriceTable | None = None
 
     @classmethod
     def create(cls, slug: str, *, cfg: Config | None = None) -> "RunWriter":
+        if not re.fullmatch(r"[a-z0-9-]+", slug):
+            raise ValueError(f"slug must match [a-z0-9-]+: {slug!r}")
         cfg = cfg or load_config()
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
         run_dir = cfg.paths.var_dir / "runs" / run_id
@@ -166,7 +178,7 @@ class RunWriter:
 
     @contextmanager
     def stage(self, stage: str, shot_id: str | None = None) -> Generator[StageDraft]:
-        from studio.cost import load_prices, shadow_cost  # lazy: cost imports runrec
+        from studio import cost as costmod  # lazy: cost imports runrec
 
         d = StageDraft()
         started = datetime.now(UTC)
@@ -179,8 +191,19 @@ class RunWriter:
             status, error = "error", str(exc)
             raise
         finally:
-            prices_path = self._cfg.paths.prices
-            cost = shadow_cost(d.llm_calls, d.gpu_sec, load_prices(prices_path))
+            cost_err: Exception | None = None
+            try:
+                if self._prices is None:
+                    self._prices = costmod.load_prices(self._cfg.paths.prices)
+                cost = costmod.shadow_cost(d.llm_calls, d.gpu_sec, self._prices)
+            except Exception as e:  # noqa: BLE001 - the record must still be written
+                cost_err = e
+                cost = CostBreakdown(
+                    llm_usd=0.0, gpu_usd=0.0, total_usd=0.0, price_table_id="unpriced"
+                )
+                status = "error"
+                note = f"cost: {type(e).__name__}: {e}"
+                error = f"{error}; {note}" if error else note
             self.write(
                 RunRecord(
                     run_id=self.run_id,
@@ -203,6 +226,8 @@ class RunWriter:
                     metrics=d.metrics,
                 )
             )
+            if cost_err is not None and sys.exc_info()[0] is None:
+                raise cost_err
 
     def write(self, rec: RunRecord) -> None:
         with open(self.run_dir / "records.jsonl", "a", encoding="utf-8") as f:

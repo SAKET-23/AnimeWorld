@@ -1,13 +1,16 @@
+import json
 import re
 import subprocess
 import sys
 import time
+import tomllib
 import types
 from pathlib import Path
 
 import pytest
 
 from studio.config import load_config
+from studio.cost import UnknownModelPriceError
 from studio.runrec import LlmUsage, RunRecord, RunWriter, summarise
 
 PRICES = """id = "t"
@@ -27,7 +30,7 @@ note = "assumption: test"
 """
 
 
-def usage(**kw: float) -> LlmUsage:
+def usage(**kw: float | str) -> LlmUsage:
     base: dict[str, object] = {
         "model": "m",
         "input_tokens": 1000,
@@ -130,6 +133,77 @@ def test_summarise(writer):
     s = summarise(writer.run_dir)
     assert "\n" not in s and "records=3" in s and "cost_usd=" in s and "llm_calls=" in s
     assert s.startswith("records=3 ok=3 err=0 gpu_sec=")
+
+
+def test_summarise_nonzero(writer):
+    with writer.stage("a", "s1") as d:
+        d.add_llm(usage())
+        d.gpu_sec = 120
+    with pytest.raises(RuntimeError), writer.stage("b", "s2"):
+        raise RuntimeError("x")
+    s = summarise(writer.run_dir)
+    assert "ok=1 err=1" in s and "tokens=3500" in s and "usd_per_shot=0.0355" in s
+
+
+def test_snapshot_roundtrip_and_versions(writer):
+    snap = tomllib.loads((writer.run_dir / "config_snapshot.toml").read_text())
+    assert set(snap) == {"paths", "router"} and snap["router"]["max_turns"] == 1
+    assert snap["router"]["backend"] == "replay"
+    v = json.loads((writer.run_dir / "versions.json").read_text())
+    assert {"python", "studio", "macos"} <= set(v)
+
+
+def test_bad_slug_rejected(writer):
+    with pytest.raises(ValueError):
+        RunWriter.create("Bad Slug", cfg=writer._cfg)
+
+
+def test_unknown_model_error_path_still_records(writer):
+    with pytest.raises(RuntimeError, match="boom"), writer.stage("x") as d:
+        d.add_llm(usage(model="nope"))
+        raise RuntimeError("boom")
+    rec = read_records(writer)[0]
+    assert rec.status == "error" and rec.cost_usd == 0
+    assert "boom" in (rec.error or "") and "nope" in (rec.error or "")
+
+
+def test_unknown_model_success_path_records_then_raises(writer):
+    with pytest.raises(UnknownModelPriceError), writer.stage("x") as d:
+        d.add_llm(usage(model="nope"))
+    rec = read_records(writer)[0]
+    assert rec.status == "error" and "nope" in (rec.error or "")
+
+
+def test_time_gpu_sync_failure_does_not_mask(writer, monkeypatch):
+    def bad() -> None:
+        raise OSError("sync died")
+
+    fake = types.SimpleNamespace(
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True)),
+        mps=types.SimpleNamespace(synchronize=bad),
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    with pytest.raises(RuntimeError, match="body"), writer.stage("x") as d, d.time_gpu():
+        raise RuntimeError("body")
+    assert read_records(writer)[0].gpu_sec > 0
+
+
+def test_prices_loaded_once(writer, monkeypatch):
+    from studio import cost
+
+    n = 0
+    real = cost.load_prices
+
+    def counting(path=None):
+        nonlocal n
+        n += 1
+        return real(path)
+
+    monkeypatch.setattr(cost, "load_prices", counting)
+    for _ in range(3):
+        with writer.stage("x"):
+            pass
+    assert n == 1
 
 
 def test_cli_summary(writer):
