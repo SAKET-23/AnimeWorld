@@ -1,6 +1,5 @@
 import importlib.util
 import json
-import re
 import subprocess
 from pathlib import Path
 from typing import Any, Literal
@@ -32,9 +31,8 @@ class Answer(BaseModel):
 
 
 def _recorded_flags() -> set[str]:
-    doc = (ROOT / "docs/plan/phase-0/0.0-foundations/image-input-result.md").read_text()
-    line = next(x for x in doc.splitlines() if x.startswith("`claude -p"))
-    return set(re.findall(r"--[a-z][a-z-]*", line))
+    # Written by scripts/verify_claude_image.py; flags only, so it's path-free and committable.
+    return set(json.loads((ROOT / "tests/fixtures/replay/recorded_argv.json").read_text())["flags"])
 
 
 def req(*images: Path) -> LlmRequest:

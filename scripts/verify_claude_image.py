@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULT = ROOT / "docs/plan/phase-0/0.0-foundations/image-input-result.md"
 FIXTURE_IMG = ROOT / "tests/fixtures/images/red_circle_4071.png"
 RAW_FIXTURE = ROOT / "tests/fixtures/replay/raw_cli_stdout.json"
+ARGV_FIXTURE = ROOT / "tests/fixtures/replay/recorded_argv.json"
 EXPECTED = {"shape_colour": "red", "shape_side": "left", "digits": "4071"}
 SCHEMA = json.dumps(
     {
@@ -169,8 +170,9 @@ def main() -> int:
     ts = time.strftime("%Y%m%d-%H%M%S")
     workdir = (ROOT / "var/verify" / ts).resolve()
     img = make_image(workdir)
-    FIXTURE_IMG.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE_IMG.write_bytes(img.read_bytes())
+    if not FIXTURE_IMG.exists():  # the committed image is fixed; don't rewrite it per run
+        FIXTURE_IMG.parent.mkdir(parents=True, exist_ok=True)
+        FIXTURE_IMG.write_bytes(img.read_bytes())
     version = _run(["claude", "--version"], ROOT).stdout.strip()
 
     mode, runs = "path", run_mode_a(img, workdir)
@@ -194,6 +196,9 @@ def main() -> int:
     (workdir / "raw_first_stdout.json").write_text(runs[0]["stdout"])
     RAW_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     RAW_FIXTURE.write_text(scrub(runs[0]["stdout"]))  # raw copy stays in var/ only
+    # flags only: no prompt, schema or paths, so the fixture is committable and portable
+    flags = sorted({t for t in runs[0]["argv"] if t.startswith("--")})
+    ARGV_FIXTURE.write_text(json.dumps({"flags": flags}, indent=2) + "\n")
     RESULT.parent.mkdir(parents=True, exist_ok=True)
     o = runs[0]["obj"]
     RESULT.write_text(

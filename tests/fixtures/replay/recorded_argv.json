@@ -1,0 +1,13 @@
+{
+  "flags": [
+    "--add-dir",
+    "--json-schema",
+    "--max-turns",
+    "--model",
+    "--no-session-persistence",
+    "--output-format",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools"
+  ]
+}
