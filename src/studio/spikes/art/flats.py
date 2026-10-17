@@ -51,13 +51,14 @@ _DEFAULT = FlatsParams()
 
 
 def _rgba(label_map: NDArray[np.uint16], palette: Mapping[int, str]) -> NDArray[np.uint8]:
-    """Palette colours, opaque; label 0 stays transparent unless the palette names it."""
+    """Palette colours (#RRGGBB opaque, #RRGGBBAA with alpha); label 0 transparent unless named."""
     lut = np.zeros((int(label_map.max()) + 1, 4), np.uint8)
     for lab in np.unique(label_map):
         if lab == 0 and 0 not in palette:
             continue
         h = palette[int(lab)].lstrip("#")
-        lut[lab] = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 255)
+        a = int(h[6:8], 16) if len(h) == 8 else 255
+        lut[lab] = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
     return lut[label_map]
 
 
@@ -153,7 +154,7 @@ def palette_for_labels(
     target: Literal["manga", "webtoon"],
     data_dir: Path,
 ) -> dict[int, str]:
-    """Label id -> sRGB hex; the one palette builder shared with 0.2.
+    """Label id -> sRGB hex; the one palette builder shared with 0.2. set/* get alpha 00.
 
     Unknown labels raise KeyError; names that are not [a-z0-9_]+ ids raise ValueError.
     """
@@ -166,7 +167,7 @@ def palette_for_labels(
             f = data_dir / "props" / f"{check_name(name, 'prop')}.json"
             out[lab] = json.loads(f.read_text())["colour"][target]
         elif name.startswith("set/"):
-            out[lab] = SET_COLOUR[target]
+            out[lab] = SET_COLOUR[target] + "00"  # transparent: the Background layer is the set
         else:
             raise KeyError(name)
     return out

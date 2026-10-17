@@ -131,7 +131,9 @@ def test_palette_for_labels_covers_fixture_table(art_data_dir: Path):
     }
     for target in ("manga", "webtoon"):
         pal = palette_for_labels(table, {"char_aiko": "B"}, target, art_data_dir)
-        assert set(pal) == set(table) and all(HexAdapter.validate_python(v) for v in pal.values())
+        assert set(pal) == set(table) and all(
+            HexAdapter.validate_python(v[:7]) for v in pal.values()
+        )
     with pytest.raises(KeyError):
         palette_for_labels({16: "mystery"}, {}, "manga", art_data_dir)
 
@@ -140,3 +142,14 @@ def test_palette_for_labels_covers_fixture_table(art_data_dir: Path):
 def test_palette_for_labels_rejects_path_names(art_data_dir: Path, name: str):
     with pytest.raises(ValueError):
         palette_for_labels({1: name}, {name.split("/")[0]: "A"}, "manga", art_data_dir)
+
+
+def test_set_labels_transparent_in_flats(art_data_dir: Path):
+    pal = palette_for_labels(
+        {16: "char_aiko/skin", 80: "set/dojo_floor"}, {"char_aiko": "A"}, "manga", art_data_dir
+    )
+    lines, labels = _blank()
+    labels[:, 200:] = 80
+    for r in (fill_flats(lines, labels, pal, P), mask_only_flats(labels, pal)):
+        assert r.rgba[100, 300, 3] == 0  # set: Background shows through
+        assert r.rgba[100, 10, 3] == 255  # character stays opaque
