@@ -26,5 +26,7 @@ def test_rubric_shape() -> None:
             m.group(1) for m in re.finditer(r"^- \*\*([1-5])\*\*", sec.group(1), re.MULTILINE)
         ]
         assert anchors == list("12345"), d
-    assert "unblinded" in section(text, "Production usability").group(1).lower()  # type: ignore[union-attr]
+    usability = section(text, "Production usability")
+    assert usability is not None
+    assert "unblinded" in usability.group(1).lower()
     assert "Anchors may be edited only before the first render" in text
