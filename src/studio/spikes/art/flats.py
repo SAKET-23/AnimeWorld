@@ -70,7 +70,7 @@ def _disagree(final: NDArray[np.uint16], labels: NDArray[np.uint16]) -> float:
 def mask_only_flats(labels: NDArray[np.uint16], palette: Mapping[int, str]) -> FlatsResult:
     """Last rung of the retry ladder: flats straight from the 3D labels."""
     lm = labels.copy()
-    return FlatsResult(lm, _rgba(lm, palette), 0.0, len(np.unique(lm)), 0, 0)
+    return FlatsResult(lm, _rgba(lm, palette), 0.0, len(np.unique(lm[lm != 0])), 0, 0)
 
 
 def fill_flats(
@@ -140,6 +140,8 @@ def fill_flats(
         m = comp == reg
         out[m] = np.where(np.isin(labels[m], keep), labels[m], major[reg])
     out = out[iy, ix].astype(np.uint16)  # line pixels take the nearest region's label
+    # No halo: a foreground line pixel that landed on background keeps its mask label.
+    out = np.where(closed & (out == 0) & (labels != 0), labels, out).astype(np.uint16)
     return FlatsResult(
         out, _rgba(out, palette), _disagree(out, labels), n, len(ambiguous), len(splits)
     )

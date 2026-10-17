@@ -90,6 +90,15 @@ def test_no_halo():
     assert not (r.label_map[(labels != 0) & lines] == 0).any()
 
 
+def test_no_halo_on_silhouette_outline():
+    yy, xx = np.mgrid[:H, :W]
+    d = np.hypot(yy - 150, xx - 200)
+    labels = np.where(d <= 100, 16, 0).astype(np.uint16)
+    lines = (d >= 97) & (d <= 103)  # 6-px outline straddling the mask edge
+    r = fill_flats(lines, labels, PAL, P)
+    assert not (r.label_map[(labels != 0) & lines] == 0).any()
+
+
 def test_deterministic():
     lines, labels, _ = interior_line_case()
     a, b = fill_flats(lines, labels, PAL, P), fill_flats(lines, labels, PAL, P)
