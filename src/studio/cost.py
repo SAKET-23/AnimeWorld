@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from studio.config import load_config
 from studio.runrec import CostBreakdown, LlmUsage
@@ -18,18 +18,19 @@ class _Model(BaseModel):
 class LlmPrice(_Model):
     """USD per million tokens."""
 
-    input: float
-    output: float
-    cache_read: float
-    cache_write: float
+    input_per_mtok: float = Field(ge=0)
+    output_per_mtok: float = Field(ge=0)
+    cache_read_per_mtok: float = Field(ge=0)
+    cache_write_per_mtok: float = Field(ge=0)
     source_url: str
 
 
 class GpuRate(_Model):
-    usd_per_hour: float
-    note: str
+    provider: str
+    gpu: str
+    usd_per_hour: float = Field(ge=0)
     source_url: str
-    source: str = ""
+    note: str
 
 
 class PriceTable(_Model):
@@ -58,10 +59,10 @@ def shadow_cost(llm_calls: Sequence[LlmUsage], gpu_sec: float, prices: PriceTabl
         if p is None:
             raise UnknownModelPriceError(u.model)
         llm += (
-            u.input_tokens * p.input
-            + u.output_tokens * p.output
-            + u.cache_read_tokens * p.cache_read
-            + u.cache_write_tokens * p.cache_write
+            u.input_tokens * p.input_per_mtok
+            + u.output_tokens * p.output_per_mtok
+            + u.cache_read_tokens * p.cache_read_per_mtok
+            + u.cache_write_tokens * p.cache_write_per_mtok
         ) / 1e6
     gpu = gpu_sec * prices.gpu.usd_per_hour / 3600
     return CostBreakdown(llm_usd=llm, gpu_usd=gpu, total_usd=llm + gpu, price_table_id=prices.id)
