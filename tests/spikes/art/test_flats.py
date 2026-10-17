@@ -7,7 +7,13 @@ from numpy.typing import NDArray
 from pydantic import TypeAdapter
 
 from studio.contracts.v0 import HexColour
-from studio.spikes.art.flats import FlatsParams, fill_flats, mask_only_flats, palette_for_labels
+from studio.spikes.art.flats import (
+    FlatsParams,
+    fill_flats,
+    mask_only_flats,
+    palette_for_labels,
+    restamp_ids,
+)
 
 HexAdapter = TypeAdapter(HexColour)
 PAL = {16: "#ff0000", 32: "#0000ff", 48: "#00ff00"}
@@ -153,3 +159,19 @@ def test_set_labels_transparent_in_flats(art_data_dir: Path):
     for r in (fill_flats(lines, labels, pal, P), mask_only_flats(labels, pal)):
         assert r.rgba[100, 300, 3] == 0  # set: Background shows through
         assert r.rgba[100, 10, 3] == 255  # character stays opaque
+
+
+def test_small_mark_not_enclosed_by_lines_survives():
+    lines, labels = _blank()
+    lines[:, 200] = True
+    labels[100:105, 50:58] = 48  # 40-px scar decal inside skin, no line around it
+    mark = labels == 48
+    assert not (fill_flats(lines, labels, PAL, P).label_map[mark] == 48).any()  # the vote erases it
+    r = fill_flats(lines, labels, PAL, P, restamp={48})
+    assert (r.label_map[mark] == 48).all() and (r.label_map[~mark] == 16).all()
+    assert tuple(r.rgba[102, 54]) == (0, 255, 0, 255)
+
+
+def test_restamp_ids_picks_continuity_parts():
+    table = {1: "char_aiko/skin", 2: "char_aiko/mark", 3: "char_ren/bandage", 4: "char_ren/eyes"}
+    assert restamp_ids({**table, 5: "prop_sword", 6: "set/floor"}) == {2, 3, 4}

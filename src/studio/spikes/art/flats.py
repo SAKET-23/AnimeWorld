@@ -3,7 +3,7 @@
 
 import json
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -24,7 +24,10 @@ __all__ = [
     "fill_flats",
     "mask_only_flats",
     "palette_for_labels",
+    "restamp_ids",
 ]
+
+RESTAMP_PARTS = ("mark", "bandage", "eyes")
 
 
 @dataclass(frozen=True)
@@ -79,7 +82,9 @@ def fill_flats(
     labels: NDArray[np.uint16],
     palette: Mapping[int, str],
     params: FlatsParams = _DEFAULT,
+    restamp: Collection[int] = (),
 ) -> FlatsResult:
+    """`restamp`: label ids copied back from the 3D mask after the vote (see restamp_ids)."""
     s = labels.shape[1] / params.ref_width
     r = round(params.close_px * s)
     # Pixel counts are areas, so they scale with s squared.
@@ -143,9 +148,20 @@ def fill_flats(
     out = out[iy, ix].astype(np.uint16)  # line pixels take the nearest region's label
     # No halo: a foreground line pixel that landed on background keeps its mask label.
     out = np.where(closed & (out == 0) & (labels != 0), labels, out).astype(np.uint16)
+    # Small continuity parts the vote can erase come straight from the 3D mask (still ADR-09).
+    out = np.where(np.isin(labels, list(restamp)), labels, out).astype(np.uint16)
     return FlatsResult(
         out, _rgba(out, palette), _disagree(out, labels), n, len(ambiguous), len(splits)
     )
+
+
+def restamp_ids(table: Mapping[int, str]) -> set[int]:
+    """Label ids of the mark, bandage and eyes parts, for fill_flats(restamp=...)."""
+    return {
+        lab
+        for lab, name in table.items()
+        if name.startswith("char_") and name.rpartition("/")[2] in RESTAMP_PARTS
+    }
 
 
 def palette_for_labels(
