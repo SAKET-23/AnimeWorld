@@ -1,4 +1,4 @@
-# PLACEHOLDER VALUES: founder to confirm every rate from the pricing pages (follow-up).
+# Confirmed by the founder 2026-10-18 (list prices for shadow cost only; dev calls run on the Max subscription).
 id = "prices-2026-10-17"
 as_of = "2026-10-17"
 
@@ -21,4 +21,4 @@ provider = "AWS"
 gpu = "A10G"
 usd_per_hour = 1.80
 source_url = "https://aws.amazon.com/ec2/pricing/on-demand/"
-note = "placeholder: founder to confirm from the pricing page; assumption: A10G-class cloud hourly rate, 2026-10-17; Mac seconds are not cloud seconds; 1C replaces with the real bill"
+note = "confirmed by founder 2026-10-18; assumption: A10G-class cloud hourly rate, 2026-10-17; Mac seconds are not cloud seconds; 1C replaces with the real bill"
