@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
 
@@ -39,3 +41,36 @@ MARKERS = """
 addopts = "--strict-markers"
 markers = ["weights", "blender", "max", "manual"]
 """
+
+
+WEIGHTS_TEST = "import pytest\n@pytest.mark.weights('x')\ndef test_w(): assert True"
+
+
+def _weights_run(pytester, tmp_path, tmp_config, record: str | None):
+    from test_licence import var_dir_toml  # pyright: ignore[reportPrivateUsage]
+
+    tmp_config(var_dir_toml(tmp_path))
+    if record is not None:
+        (tmp_path / "cache").mkdir()
+        (tmp_path / "cache" / "downloaded.json").write_text(record, encoding="utf-8")
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyprojecttoml(MARKERS)
+    pytester.makepyfile(WEIGHTS_TEST)
+    return pytester.runpytest("-rs")  # cwd is pytester's dir, which has no var/
+
+
+def test_weights_hook_reads_config_var_dir(pytester, tmp_path, tmp_config):
+    _weights_run(pytester, tmp_path, tmp_config, '{"x": {"root": "/r"}}').assert_outcomes(passed=1)
+
+
+def test_weights_hook_skips_on_missing_record(pytester, tmp_path, tmp_config):
+    r = _weights_run(pytester, tmp_path, tmp_config, None)
+    r.assert_outcomes(skipped=1)
+    r.stdout.fnmatch_lines(["*downloaded.json missing*"])
+
+
+@pytest.mark.parametrize("record", ["{not json", "[1, 2]"])
+def test_weights_hook_treats_corrupt_record_as_missing(pytester, tmp_path, tmp_config, record):
+    r = _weights_run(pytester, tmp_path, tmp_config, record)
+    r.assert_outcomes(skipped=1)
+    r.stdout.fnmatch_lines(["*downloaded.json*treated as missing*"])

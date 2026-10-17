@@ -309,12 +309,11 @@ def test_resolve_weights_is_verified_root(tmp_path, tmp_config):
     assert resolve_weights("m1") == verified("m1").root == snap
 
 
-def test_downloaded_json_is_keyed_by_entry_id(tmp_path, tmp_config, monkeypatch):
+def test_downloaded_json_is_keyed_by_entry_id(tmp_path, tmp_config):
     import conftest  # the weights skip hook iterates downloaded.json expecting ids
 
     _verified_setup(tmp_path, tmp_config)
-    monkeypatch.setattr(conftest, "DOWNLOADED", tmp_path / "cache" / "downloaded.json")
-    assert conftest._downloaded_ids() == {"m1"}
+    assert conftest._downloaded_ids() == ({"m1"}, "")
     assert licence.verified("m1").id == "m1"
 
 

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-pytest_plugins = ["pytester"]
+from studio.config import load_config
 
-DOWNLOADED = Path("var/cache/downloaded.json")
+pytest_plugins = ["pytester"]
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -19,10 +19,18 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["HF_HUB_OFFLINE"] = "1"  # C11: the only download path is studio.licence fetch
 
 
-def _downloaded_ids() -> set[str] | None:
-    if not DOWNLOADED.exists():
-        return None
-    return set(json.loads(DOWNLOADED.read_text(encoding="utf-8")))
+def _downloaded_ids() -> tuple[set[str], str]:
+    """Downloaded entry ids (the record `fetch` writes), or no ids and the reason why."""
+    path = load_config().paths.var_dir / "cache" / "downloaded.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set(), f"{path} missing"
+    except (OSError, ValueError) as exc:
+        return set(), f"{path} unreadable or corrupt, treated as missing: {exc}"
+    if not isinstance(data, dict):
+        return set(), f"{path} is not a JSON object, treated as missing"
+    return set(data), ""
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -36,14 +44,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         marker = item.get_closest_marker("weights")
         if marker is not None:
             # presence check only; hash verification happens when the test loads the weights
-            ids = _downloaded_ids()
-            if ids is None:
-                reason = f"{DOWNLOADED} missing"
-            elif marker.args and marker.args[0] not in ids:
+            ids, reason = _downloaded_ids()
+            if not reason and marker.args and marker.args[0] not in ids:
                 reason = f"weights {marker.args[0]!r} not downloaded"
-            else:
-                continue
-            item.add_marker(pytest.mark.skip(reason=reason))
+            if reason:
+                item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture
