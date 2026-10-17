@@ -10,6 +10,7 @@ from studio.licence import (
     LicenceEntry,
     LicenceError,
     NotSignedOffError,
+    RegisteredFile,
     UnregisteredWeightsError,
     load_register,
     resolve_weights,
@@ -309,3 +310,76 @@ def test_downloaded_json_is_keyed_by_entry_id(tmp_path, tmp_config, monkeypatch)
     monkeypatch.setattr(conftest, "DOWNLOADED", tmp_path / "cache" / "downloaded.json")
     assert conftest._downloaded_ids() == {"m1"}
     assert licence.verified("m1").id == "m1"
+
+
+def test_symlinked_subdir_rejected(tmp_path):
+    snap = tmp_path / "snap"
+    reg = one_entry(snap, {"w.safetensors": b"w" * 1024})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "evil.safetensors").write_bytes(b"e" * 1024)
+    (snap / "sub").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(UnregisteredWeightsError):
+        verify_weights(snap, register=reg)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [1, {}, {"path": "x"}, {"path": "x", "sha256": "nothex"}, {"path": 5, "sha256": "a" * 64}],
+)
+def test_structurally_corrupt_cache_ignored(tmp_path, record):
+    f = tmp_path / "w.bin"
+    f.write_bytes(b"x" * 64)
+    cache = tmp_path / "c.json"
+    st = f.stat()
+    key = f"{f.resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    cache.write_text(json.dumps({key: record, "other": 1}), encoding="utf-8")
+    assert sha256_cached(f, cache) == hashlib.sha256(b"x" * 64).hexdigest()
+    cache.write_text("[1, 2]", encoding="utf-8")
+    assert sha256_cached(f, cache) == hashlib.sha256(b"x" * 64).hexdigest()
+
+
+@pytest.mark.parametrize("name", ["/abs/w.bin", "../w.bin", "a/../w.bin", "a\\w.bin"])
+def test_registered_file_name_validated(name):
+    with pytest.raises(ValueError):
+        RegisteredFile(name=name, sha256="a" * 64)
+
+
+@pytest.mark.parametrize("src", ["repo:/abs/x", "repo:../x", "repo:a/../x", "/abs/x", "x", "repo:"])
+def test_source_validated(tmp_path, src):
+    with pytest.raises(ValueError):
+        LicenceEntry.model_validate({**BASE, "id": "x", "files": [], "source": src, "kind": "font"})
+
+
+def test_shared_nonweight_hash_accepted_duplicate_weight_rejected(tmp_path):
+    def entry(id, weight_sha, shared_sha="c" * 64):
+        return ENTRY.format(id=id, extra='revision = "main"', sha=weight_sha).replace(
+            '" } ]\n', '" }, { name = "model_index.json", sha256 = "' + shared_sha + '" } ]\n'
+        )
+
+    ok = tmp_path / "ok.toml"
+    ok.write_text(_toml([entry("one", "a" * 64), entry("two", "b" * 64)]), encoding="utf-8")
+    assert len(load_register(ok)) == 2
+    bad = tmp_path / "bad.toml"
+    bad.write_text(_toml([entry("one", "a" * 64), entry("two", "a" * 64)]), encoding="utf-8")
+    with pytest.raises(LicenceError, match="duplicate"):
+        load_register(bad)
+
+
+def test_bad_toml_wrapped(tmp_path):
+    p = tmp_path / "x.toml"
+    p.write_text("[[entry", encoding="utf-8")
+    with pytest.raises(LicenceError):
+        load_register(p)
+
+
+def test_broken_symlink_in_dir_is_licence_error(tmp_path):
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 1024})
+    (tmp_path / "gone.safetensors").symlink_to(tmp_path / "nope")
+    with pytest.raises(LicenceError):
+        verify_weights(tmp_path, register=reg)
+
+
+def test_verified_files_are_resolved(tmp_path, tmp_config):
+    _verified_setup(tmp_path, tmp_config)
+    assert all(p == p.resolve() for p in verified("m1").files.values())
