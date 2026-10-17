@@ -1,0 +1,23 @@
+# PLACEHOLDER VALUES: founder to confirm every rate from the pricing pages (follow-up).
+id = "prices-2026-10-17"
+as_of = "2026-10-17"
+
+[llm."claude-sonnet-5-5"]
+input = 3.0
+output = 15.0
+cache_read = 0.30
+cache_write = 3.75
+source_url = "https://www.anthropic.com/pricing"
+
+[llm."claude-haiku-5-5"]
+input = 1.0
+output = 5.0
+cache_read = 0.10
+cache_write = 1.25
+source_url = "https://www.anthropic.com/pricing"
+
+[gpu]
+usd_per_hour = 1.80
+note = "assumption: placeholder cloud A10G-class hourly rate, 2026-10-17; Mac seconds are not cloud seconds; 1C replaces with the real bill"
+source = "placeholder: founder to confirm from the pricing page"
+source_url = "https://aws.amazon.com/ec2/pricing/on-demand/"
