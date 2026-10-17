@@ -24,6 +24,27 @@ GEN_BUCKETS: tuple[tuple[int, int], ...] = (
     (1344, 768),
     (768, 1344),
 )
+# The 18 COCO joints of pose.json; the test helpers import this.
+COCO18: tuple[str, ...] = (
+    "nose",
+    "neck",
+    "shoulder_r",
+    "elbow_r",
+    "wrist_r",
+    "shoulder_l",
+    "elbow_l",
+    "wrist_l",
+    "hip_r",
+    "knee_r",
+    "ankle_r",
+    "hip_l",
+    "knee_l",
+    "ankle_l",
+    "eye_r",
+    "eye_l",
+    "ear_r",
+    "ear_l",
+)
 SET_COLOUR: dict[str, str] = {"webtoon": "#B8B8B8", "manga": "#D9D9D9"}
 
 _SHOT_TYPES: dict[str, dict[str, list[int]]] = json.loads((_DIR / "shot_types.json").read_text())
