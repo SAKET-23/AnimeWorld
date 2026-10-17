@@ -94,6 +94,13 @@ def test_read_grant_covers_only_the_request_images(tmp_path: Path):
     assert seen["listing"] == ["0.png"] and str(img.parent) not in seen["prompt"]
 
 
+@pytest.mark.parametrize("mode", ["path", "stream_json"])
+def test_argv_isolates_mcp_in_every_mode(mode: Literal["path", "stream_json"]):
+    cfg = CFG.model_copy(update={"image_mode": mode})
+    argv = ClaudeCliBackend(cfg).build_argv(req())
+    assert "--restricted" in argv and "--strict-mcp-config" in argv
+
+
 def test_cwd_is_temp_dir():
     seen: dict[str, Any] = {}
     ClaudeCliBackend(CFG, run=fake_run(seen=seen)).complete(req())

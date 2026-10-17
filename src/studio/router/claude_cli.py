@@ -40,7 +40,7 @@ class ClaudeCliBackend:
             return [
                 "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                 "--verbose", "--model", req.model, "--tools", "", "--json-schema", schema,
-                "--no-session-persistence",
+                "--restricted", "--strict-mcp-config", "--no-session-persistence",
             ]  # fmt: skip
         argv = [
             "claude", "-p", self._prompt(req), "--output-format", "json", "--model", req.model,
