@@ -1,0 +1,45 @@
+[project]
+name = "studio"
+version = "0.0.0"
+description = "AnimeWorld studio: Phase 0 spikes"
+requires-python = ">=3.13"
+dependencies = ["pydantic>=2"]
+
+[build-system]
+requires = ["uv_build>=0.12.2,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["ruff", "pyright", "pytest", "pillow", "huggingface-hub"]
+spike = ["torch"]
+
+[tool.uv]
+default-groups = ["dev", "spike"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "weights: needs downloaded model weights (optionally weights(\"<register id>\"))",
+    "blender: needs a blender binary on PATH",
+    "max: expensive run, needs --run-max",
+    "manual: manual check, needs --run-manual",
+]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+strict = ["src"]
+include = ["src", "tests", "scripts"]
+exclude = []
+
+[tool.ruff]
+line-length = 100

@@ -59,7 +59,9 @@ def preflight_env() -> None:
 
 
 def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=300)
+    return subprocess.run(
+        argv, cwd=cwd, input=stdin, capture_output=True, text=True, timeout=300, check=False
+    )
 
 
 def _reply(obj: dict) -> dict | None:
@@ -130,7 +132,10 @@ def scope_check() -> str:
         reply = p.stdout
     low = reply.lower()
     # shortcut: keyword heuristic; verdict is eyeballed by the author in the result file.
-    denied = any(w in low for w in ("denied", "permission", "not allowed", "outside", "unable", "can't", "cannot"))
+    denied = any(
+        w in low
+        for w in ("denied", "permission", "not allowed", "outside", "unable", "can't", "cannot")
+    )
     return f"denied: {reply[:80]!r}" if denied else "not denied"
 
 
