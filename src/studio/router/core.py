@@ -1,6 +1,5 @@
 """Model router core (I§5): request/reply types, retry-once validation, API-key guard."""
 
-import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -47,7 +46,10 @@ class RouterResult[T: BaseModel]:
     usage: list[LlmUsage]
 
 
-class RouterError(Exception): ...
+class RouterError(Exception):
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.usage: list[LlmUsage] = []  # usage spent before the failure, so it can be costed
 
 
 class SchemaViolationError(RouterError): ...
@@ -98,8 +100,7 @@ class ModelRouter:
         model: str | None = None,
     ) -> RouterResult[T]:
         if untrusted is not None:
-            for tag in ("<untrusted_data>", "</untrusted_data>"):
-                untrusted = untrusted.replace(tag, tag.replace("<", "&lt;").replace(">", "&gt;"))
+            untrusted = untrusted.replace("<", "&lt;")  # no tag of any case or spacing survives
             prompt = f"{prompt}\n\n{PREAMBLE}\n<untrusted_data>\n{untrusted}\n</untrusted_data>"
         req = LlmRequest(
             prompt=prompt,
@@ -117,13 +118,27 @@ class ModelRouter:
                     req.image_paths,
                     req.model,
                 )
-            reply = self.backend.complete(req)
+            try:
+                reply = self.backend.complete(req)
+            except RouterError as e:
+                e.usage = [*usage, *e.usage]
+                raise
             usage.extend(reply.usage)
             try:
                 return RouterResult(schema.model_validate(reply.raw_json), usage)
-            except (ValidationError, json.JSONDecodeError) as e:
-                error = str(e)
-        raise SchemaViolationError(f"reply invalid after one retry: {error}")
+            except ValidationError as e:
+                error = _error_summary(e)
+        err = SchemaViolationError(f"reply invalid after one retry: {error}")
+        err.usage = usage
+        raise err
+
+
+def _error_summary(e: ValidationError) -> str:
+    """Location and type only: no echoed input or docs URL, so retry replay keys stay stable."""
+    return "; ".join(
+        f"{'.'.join(map(str, d['loc'])) or '(root)'}: {d['type']}"
+        for d in e.errors(include_url=False, include_input=False)
+    )
 
 
 def _build_backend(cfg: RouterConfig) -> Backend:
