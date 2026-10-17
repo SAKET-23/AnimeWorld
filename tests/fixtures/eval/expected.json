@@ -1,0 +1,16 @@
+{
+  "heldout": {
+    "ERR_STATE_MISSING_PROP": {
+      "tp": 2,
+      "fp": 1,
+      "fn": 1,
+      "tn": 2
+    },
+    "ERR_STATE_MIRRORED_MARK": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 1,
+      "tn": 5
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{"shot_id": "h1", "image_path": "h1.png", "defect_codes": ["ERR_STATE_MISSING_PROP"], "split": "heldout", "confirmed": true, "tags": ["stylised"]}
+{"shot_id": "h2", "image_path": "h2.png", "defect_codes": ["ERR_STATE_MISSING_PROP"], "split": "heldout", "confirmed": true, "tags": []}
+{"shot_id": "h3", "image_path": "h3.png", "defect_codes": ["ERR_STATE_MISSING_PROP"], "split": "heldout", "confirmed": true, "tags": []}
+{"shot_id": "h4", "image_path": "h4.png", "defect_codes": ["ERR_STATE_MIRRORED_MARK"], "split": "heldout", "confirmed": true, "tags": []}
+{"shot_id": "h5", "image_path": "h5.png", "defect_codes": [], "split": "heldout", "confirmed": true, "tags": ["stylised"]}
+{"shot_id": "h6", "image_path": "h6.png", "defect_codes": [], "split": "heldout", "confirmed": true, "tags": []}
+{"shot_id": "c1", "image_path": "c1.png", "defect_codes": ["ERR_STATE_MISSING_PROP"], "split": "calibration", "confirmed": true, "tags": []}
+{"shot_id": "c2", "image_path": "c2.png", "defect_codes": ["ERR_STATE_MIRRORED_MARK"], "split": "calibration", "confirmed": true, "tags": []}
+{"shot_id": "c3", "image_path": "c3.png", "defect_codes": [], "split": "calibration", "confirmed": true, "tags": []}
+{"shot_id": "u1", "image_path": "u1.png", "defect_codes": [], "split": "heldout", "confirmed": false, "tags": []}
