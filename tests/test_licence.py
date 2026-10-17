@@ -7,12 +7,14 @@ from pathlib import Path
 import pytest
 
 from studio import licence
+from studio.config import load_config
 from studio.licence import (
     LicenceEntry,
     LicenceError,
     NotSignedOffError,
     RegisteredFile,
     UnregisteredWeightsError,
+    VerifiedEntry,
     fetch,
     load_register,
     print_hashes,
@@ -508,7 +510,6 @@ def test_print_hashes_expands_subfolder(tmp_path):
 
 
 def test_hf_download_scopes_offline_env(monkeypatch):
-    import sys
     import types
 
     seen = {}
@@ -527,6 +528,36 @@ def test_hf_download_scopes_offline_env(monkeypatch):
     assert fake_mod.constants.HF_HUB_OFFLINE is True  # type: ignore[attr-defined]
 
 
+def test_hf_download_restores_env_and_constant_on_error(monkeypatch):
+    import types
+
+    def boom(repo_id, filename, *, revision, cache_dir):
+        raise RuntimeError("network down")
+
+    fake_mod = types.ModuleType("huggingface_hub")
+    fake_mod.hf_hub_download = boom  # type: ignore[attr-defined]
+    fake_mod.constants = types.SimpleNamespace(HF_HUB_OFFLINE=True)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_mod)
+    old = os.environ["HF_HUB_OFFLINE"]
+    assert old == "1"
+    with pytest.raises(RuntimeError):
+        licence.hf_download("o/r", "main", "a.bin", Path("/tmp/d"))
+    assert os.environ["HF_HUB_OFFLINE"] == old
+    assert fake_mod.constants.HF_HUB_OFFLINE is (old == "1")  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1, 2]"])
+def test_fetch_corrupt_downloaded_json_raises(tmp_path, tmp_config, text):
+    tmp_config(var_dir_toml(tmp_path))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "downloaded.json").write_text(text, encoding="utf-8")
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 8})
+    with pytest.raises(LicenceError, match="downloaded.json"):
+        fetch(reg[0].id, register=reg, download=lambda r, v, n, d: tmp_path / n)
+    assert (cache / "downloaded.json").read_text(encoding="utf-8") == text
+
+
 def test_cli_print_hashes_emits_toml(tmp_path, capsys):
     licence.main(
         ["print-hashes", "--repo", "o/r", "--revision", "main", "--file", "w.bin"],
@@ -536,54 +567,55 @@ def test_cli_print_hashes_emits_toml(tmp_path, capsys):
     assert f'{{ name = "w.bin", sha256 = "{digest}" }}' in capsys.readouterr().out
 
 
-def _ort(p):
+# Each loader takes the VerifiedEntry and imports its library inside the call (CI has no mac
+# group, C27). File loaders use ve.files[<registered name>]; directory loaders get the directory
+# that holds this entry's files. Founder step: register entries so that directory holds no
+# unregistered weights (C26).
+def _imp(module: str):
     import importlib
 
-    return importlib.import_module("onnxruntime").InferenceSession(str(p))
+    return importlib.import_module(module)
 
 
-def _hf(module: str, cls: str):
-    def load(root: Path):
-        import importlib
-
-        return getattr(importlib.import_module(module), cls).from_pretrained(
-            root, local_files_only=True
+def _hf(module: str, cls: str, subfolder: str = ""):
+    def load(ve: VerifiedEntry):
+        return getattr(_imp(module), cls).from_pretrained(
+            ve.root / subfolder, local_files_only=True
         )
 
     return load
 
 
-def _mlx(root: Path):
-    import importlib
+def _registered(ve: VerifiedEntry, suffix: str) -> Path:
+    (name,) = [n for n in ve.files if n.endswith(suffix)]  # exactly one registered file
+    return ve.files[name]
 
-    return importlib.import_module("mlx_vlm").load(str(root))
 
-
-# Each loader imports its library inside the call (CI has no mac group, C27).
 LOADERS = {
     "sdxl_base": _hf("diffusers", "StableDiffusionXLPipeline"),
     "sdxl_vae_fp32": _hf("diffusers", "AutoencoderKL"),
     "sdxl_union_controlnet": _hf("diffusers", "ControlNetUnionModel"),
-    "ip_adapter_plus_sdxl": lambda root: __import__("safetensors.torch").torch.load_file(
-        next(root.rglob("*.safetensors"))
+    "ip_adapter_plus_sdxl": lambda ve: _imp("safetensors.torch").load_file(
+        _registered(ve, ".safetensors")
     ),
-    "ip_adapter_vit_h_encoder": _hf("transformers", "CLIPVisionModelWithProjection"),
-    "ccip_onnx": lambda root: _ort(next(root.rglob("*.onnx"))),
+    "ip_adapter_vit_h_encoder": _hf(
+        "transformers", "CLIPVisionModelWithProjection", "models/image_encoder"
+    ),
+    "ccip_onnx": lambda ve: _imp("onnxruntime").InferenceSession(str(_registered(ve, ".onnx"))),
     "sam2_hiera_small": _hf("transformers", "Sam2Model"),
     "qwen3_embedding_0_6b": _hf("transformers", "AutoModel"),
-    "qwen3_vl_8b_4bit": _mlx,
+    "qwen3_vl_8b_4bit": lambda ve: _imp("mlx_vlm").load(str(ve.root)),
     "safety_classifier": _hf("transformers", "AutoModelForImageClassification"),
 }
 HF_LOADABLE_IDS = [
     pytest.param(
         i,
-        marks=[
-            pytest.mark.weights(i),
-            *(
-                [pytest.mark.skipif(sys.platform != "darwin", reason="mlx is mac-only")]
-                * (i == "qwen3_vl_8b_4bit")
-            ),
-        ],
+        marks=[pytest.mark.weights(i)]
+        + (
+            [pytest.mark.skipif(sys.platform != "darwin", reason="mlx is mac-only")]
+            if i == "qwen3_vl_8b_4bit"
+            else []
+        ),
     )
     for i in LOADERS
 ]
@@ -592,7 +624,7 @@ HF_LOADABLE_IDS = [
 @pytest.mark.weights
 @pytest.mark.parametrize("entry_id", HF_LOADABLE_IDS)
 def test_offline_load_succeeds(entry_id):
-    LOADERS[entry_id](verified(entry_id).root)  # HF_HUB_OFFLINE=1 is set by conftest
+    LOADERS[entry_id](verified(entry_id))  # HF_HUB_OFFLINE=1 is set by conftest
 
 
 def test_offline_env_set_for_tests():
@@ -601,8 +633,8 @@ def test_offline_env_set_for_tests():
 
 @pytest.mark.weights
 def test_registered_weights_verify():
-    downloaded = json.loads(Path("var/cache/downloaded.json").read_text(encoding="utf-8"))
-    for entry_id in downloaded:
+    record = load_config().paths.var_dir / "cache" / "downloaded.json"
+    for entry_id in json.loads(record.read_text(encoding="utf-8")):
         assert verified(entry_id).files
 
 

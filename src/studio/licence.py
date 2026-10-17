@@ -379,12 +379,15 @@ def fetch(
     root = roots.pop()
     verify_weights(root, register=reg, entry_id=entry_id)
     record = load_config().paths.var_dir / "cache" / "downloaded.json"
-    try:
-        current = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        current = {}
-    if not isinstance(current, dict):
-        current = {}
+    current: dict[str, object] = {}
+    if record.exists():
+        try:
+            loaded = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise LicenceError(f"{record} is unreadable; fix or delete it: {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise LicenceError(f"{record} is not a JSON object; fix or delete it")
+        current = cast(dict[str, object], loaded)
     current[entry_id] = {"root": str(root)}
     record.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
