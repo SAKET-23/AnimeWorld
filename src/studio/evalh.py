@@ -48,11 +48,17 @@ class EvalReport(BaseModel):
 
 
 def load_manifest(path: Path) -> list[ManifestRow]:
-    return [
+    rows = [
         ManifestRow.model_validate_json(ln)
         for ln in path.read_text(encoding="utf-8").splitlines()
         if ln.strip()
     ]
+    seen: set[str] = set()
+    for r in rows:  # predictions are keyed by shot_id, so a duplicate would be miscounted
+        if r.shot_id in seen:
+            raise ValueError(f"duplicate shot_id {r.shot_id!r} in {path}")
+        seen.add(r.shot_id)
+    return rows
 
 
 def wilson_lower(successes: int, n: int, z: float = 1.959964) -> float | None:

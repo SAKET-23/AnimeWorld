@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from studio.evalh import DummyChecker, EvalReport, run_eval, wilson_lower, write_report
+from studio.evalh import (
+    DummyChecker,
+    EvalReport,
+    load_manifest,
+    run_eval,
+    wilson_lower,
+    write_report,
+)
 
 D = Path(__file__).parent / "fixtures" / "eval"
 MANIFEST, EXPECTED = D / "manifest.jsonl", D / "expected.json"
@@ -48,3 +55,11 @@ def test_write_report(tmp_path: Path):
     assert EvalReport.model_validate_json((tmp_path / "report.json").read_text()) == rep
     lines = (tmp_path / "report.md").read_text().splitlines()
     assert len([ln for ln in lines if ln.startswith("| ERR_")]) == len(rep.per_code)
+
+
+def test_duplicate_shot_id_rejected(tmp_path: Path):
+    row = '{"shot_id": "h1", "image_path": "h1.png", "defect_codes": [], "split": "heldout"}'
+    p = tmp_path / "m.jsonl"
+    p.write_text(f"{row}\n{row}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="h1"):
+        load_manifest(p)
