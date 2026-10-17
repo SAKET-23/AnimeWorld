@@ -6,11 +6,13 @@ import os
 import re
 import tempfile
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal, cast
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -296,3 +298,140 @@ def verified(entry_id: str) -> VerifiedEntry:
 
 def resolve_weights(entry_id: str) -> Path:
     return verified(entry_id).root
+
+
+# ---- download paths (C11): the only way weights reach disk ----
+
+
+@contextmanager
+def _hub_online() -> Generator[None]:
+    """HF_HUB_OFFLINE=0 for the duration of a download; huggingface_hub reads it at import."""
+    old = os.environ.get("HF_HUB_OFFLINE")
+    os.environ["HF_HUB_OFFLINE"] = "0"
+    consts = None
+    was = False
+    try:
+        from huggingface_hub import constants as consts
+
+        was = consts.HF_HUB_OFFLINE
+        consts.HF_HUB_OFFLINE = False  # already imported offline: the module constant is stale
+        yield
+    finally:
+        if consts is not None:
+            consts.HF_HUB_OFFLINE = was
+        if old is None:
+            os.environ.pop("HF_HUB_OFFLINE", None)
+        else:
+            os.environ["HF_HUB_OFFLINE"] = old
+
+
+def hf_download(repo: str, revision: str, name: str, dest: Path) -> Path:
+    with _hub_online():
+        from huggingface_hub import hf_hub_download  # pyright: ignore[reportUnknownVariableType]
+
+        return Path(str(hf_hub_download(repo, name, revision=revision, cache_dir=dest)))
+
+
+def hf_list_files(repo: str, revision: str) -> list[str]:
+    with _hub_online():
+        from huggingface_hub import list_repo_files
+
+        return list(list_repo_files(repo, revision=revision))
+
+
+Downloader = Callable[[str, str, str, Path], Path]
+
+
+def _hf_dest() -> Path:
+    return load_config().paths.var_dir / "hf_cache"
+
+
+def _hf_repo(source_url: str) -> str:
+    return urlparse(source_url).path.strip("/")
+
+
+def _root_of(path: Path, name: str) -> Path:
+    return path.parents[len(PurePosixPath(name).parts) - 1]
+
+
+def fetch(
+    entry_id: str,
+    *,
+    register: list[LicenceEntry] | None = None,
+    download: Downloader = hf_download,
+) -> Path:
+    reg = load_register() if register is None else register
+    entry = next((e for e in reg if e.id == entry_id), None)
+    if entry is None:
+        raise LicenceError(f"unknown register id {entry_id!r}")
+    if not entry.files:
+        raise LicenceError(f"entry {entry_id!r} has no files to fetch")
+    if entry.source is not None:
+        local = repo_root() / entry.source.removeprefix("repo:")
+        paths = [(entry.files[0].name, local)]  # repo-sourced entries hold one committed file
+    else:
+        assert entry.revision is not None  # enforced by LicenceEntry
+        repo, dest = _hf_repo(entry.source_url), _hf_dest()
+        paths = [(f.name, download(repo, entry.revision, f.name, dest)) for f in entry.files]
+    roots = {_root_of(p, n) for n, p in paths}
+    if len(roots) != 1:
+        raise LicenceError(f"{entry_id!r} files must share one common root, got {sorted(roots)}")
+    root = roots.pop()
+    verify_weights(root, register=reg, entry_id=entry_id)
+    record = load_config().paths.var_dir / "cache" / "downloaded.json"
+    try:
+        current = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        current = {}
+    if not isinstance(current, dict):
+        current = {}
+    current[entry_id] = {"root": str(root)}
+    record.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=record.parent, delete=False, suffix=".tmp"
+    ) as tmp:
+        json.dump(current, tmp, indent=2)
+    os.replace(tmp.name, record)
+    return root
+
+
+def print_hashes(
+    repo: str,
+    revision: str,
+    files: Sequence[str],
+    *,
+    list_files: Callable[[str, str], list[str]] = hf_list_files,
+    download: Downloader = hf_download,
+) -> dict[str, str]:
+    names: list[str] = []
+    for f in files:
+        if f.endswith("/"):
+            names += [n for n in list_files(repo, revision) if n.startswith(f)]
+        else:
+            names.append(f)
+    dest = _hf_dest()
+    return {n: sha256_cached(download(repo, revision, n, dest)) for n in names}
+
+
+def main(argv: Sequence[str] | None = None, *, download: Downloader = hf_download) -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="python -m studio.licence")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("fetch").add_argument("entry_id")
+    ph = sub.add_parser("print-hashes")
+    ph.add_argument("--repo", required=True)
+    ph.add_argument("--revision", required=True)
+    ph.add_argument("--file", action="append", required=True, dest="files")
+    args = ap.parse_args(argv)
+    if args.cmd == "fetch":
+        print(fetch(args.entry_id, download=download))
+    else:
+        for name, digest in print_hashes(
+            args.repo, args.revision, args.files, download=download
+        ).items():
+            print(f'  {{ name = "{name}", sha256 = "{digest}" }},')
+
+
+if __name__ == "__main__":
+    main()

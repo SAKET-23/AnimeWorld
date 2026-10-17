@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,9 @@ from studio.licence import (
     NotSignedOffError,
     RegisteredFile,
     UnregisteredWeightsError,
+    fetch,
     load_register,
+    print_hashes,
     resolve_weights,
     sha256_cached,
     verified,
@@ -383,3 +386,243 @@ def test_broken_symlink_in_dir_is_licence_error(tmp_path):
 def test_verified_files_are_resolved(tmp_path, tmp_config):
     _verified_setup(tmp_path, tmp_config)
     assert all(p == p.resolve() for p in verified("m1").files.values())
+
+
+# ---- Task 12: fetch / print-hashes / offline loaders ----
+
+
+def var_dir_toml(tmp_path: Path) -> str:
+    return (
+        f'[paths]\nvar_dir = "{tmp_path}"\nlicence_register = "r.toml"\nprices = "p.toml"\n'
+        '[router]\nbackend = "replay"\nmodel = "s"\nimage_mode = "path"\n'
+        'timeout_s = 1\nmax_turns = 1\nreplay_dir = "r"\n'
+    )
+
+
+def _write(p: Path, data: bytes) -> Path:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    return p
+
+
+def _recorded(tmp_path: Path, entry_id: str) -> str:
+    text = (tmp_path / "cache" / "downloaded.json").read_text(encoding="utf-8")
+    return json.loads(text)[entry_id]["root"]
+
+
+def test_fetch_verifies_and_records(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 1024}, signed=True)
+    path = fetch(reg[0].id, register=reg, download=lambda repo, rev, name, dest: tmp_path / name)
+    assert _recorded(tmp_path, reg[0].id) == str(path) == str(tmp_path)
+
+
+def test_fetch_passes_pinned_revision(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 8}, signed=True, revision="abc123")
+    seen = []
+
+    def dl(repo, rev, name, dest):
+        seen.append((repo, rev, name))
+        return tmp_path / name
+
+    fetch(reg[0].id, register=reg, download=dl)
+    assert seen[0][1:] == ("abc123", "w.safetensors")
+
+
+def test_fetch_multi_file_records_snapshot_dir(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    reg = one_entry(
+        tmp_path, {"snap/a.safetensors": b"a" * 1024, "snap/b.safetensors": b"b" * 1024}
+    )
+    path = fetch(reg[0].id, register=reg, download=lambda repo, rev, name, dest: tmp_path / name)
+    assert path == tmp_path
+    assert _recorded(tmp_path, reg[0].id) == str(tmp_path)
+
+
+def test_fetch_skips_download_for_repo_sourced(tmp_path, tmp_config, monkeypatch):
+    tmp_config(var_dir_toml(tmp_path))
+    monkeypatch.setattr(licence, "repo_root", lambda: tmp_path)
+    reg = one_entry(tmp_path, {"f.otf": b"o" * 64}, signed=True, source="repo:f.otf")
+    fetch(reg[0].id, register=reg, download=lambda *a: pytest.fail("downloaded"))
+    assert _recorded(tmp_path, reg[0].id) == str(tmp_path)
+
+
+def test_fetch_keeps_other_records(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "downloaded.json").write_text('{"other": {"root": "/x"}}', encoding="utf-8")
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 8})
+    fetch(reg[0].id, register=reg, download=lambda repo, rev, name, dest: tmp_path / name)
+    assert set(json.loads((cache / "downloaded.json").read_text(encoding="utf-8"))) == {
+        "other",
+        "dummy",
+    }
+
+
+def test_fetch_rejects_split_roots(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    reg = one_entry(tmp_path, {"a.safetensors": b"a" * 8, "b.safetensors": b"b" * 8})
+    n = iter([tmp_path, tmp_path / "elsewhere"])
+    with pytest.raises(LicenceError, match="one common root"):
+        fetch(reg[0].id, register=reg, download=lambda r, v, name, d: next(n) / name)
+
+
+def test_fetch_unknown_id(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    with pytest.raises(LicenceError):
+        fetch("nope", register=[], download=lambda *a: tmp_path)
+
+
+def test_print_hashes_needs_no_register(tmp_path):
+    out = print_hashes(
+        "org/repo",
+        "main",
+        ["w.safetensors"],
+        download=lambda r, rev, n, d: _write(tmp_path / n, b"w" * 8),
+    )
+    assert out == {"w.safetensors": hashlib.sha256(b"w" * 8).hexdigest()}
+
+
+def test_fetch_refuses_unregistered_hash(tmp_path, tmp_config):
+    tmp_config(var_dir_toml(tmp_path))
+    reg = one_entry(tmp_path, {"w.safetensors": b"w" * 1024}, signed=True)
+
+    def bad(repo, rev, name, dest):
+        return _write(tmp_path / name, b"x" * 1024)
+
+    with pytest.raises(UnregisteredWeightsError):
+        fetch(reg[0].id, register=reg, download=bad)
+
+
+def test_print_hashes_expands_subfolder(tmp_path):
+    out = print_hashes(
+        "org/repo",
+        "main",
+        ["unet/"],
+        list_files=lambda r, rev: ["unet/config.json", "unet/w.safetensors", "vae/config.json"],
+        download=lambda r, rev, n, d: _write(tmp_path / n, n.encode()),
+    )
+    assert set(out) == {"unet/config.json", "unet/w.safetensors"}
+
+
+def test_hf_download_scopes_offline_env(monkeypatch):
+    import sys
+    import types
+
+    seen = {}
+
+    def fake(repo_id, filename, *, revision, cache_dir):
+        seen["env"] = os.environ["HF_HUB_OFFLINE"]
+        return "/tmp/x/" + filename
+
+    fake_mod = types.ModuleType("huggingface_hub")
+    fake_mod.hf_hub_download = fake  # type: ignore[attr-defined]
+    fake_mod.constants = types.SimpleNamespace(HF_HUB_OFFLINE=True)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_mod)
+    assert os.environ["HF_HUB_OFFLINE"] == "1"
+    licence.hf_download("o/r", "main", "a.bin", Path("/tmp/d"))
+    assert seen["env"] == "0" and os.environ["HF_HUB_OFFLINE"] == "1"
+    assert fake_mod.constants.HF_HUB_OFFLINE is True  # type: ignore[attr-defined]
+
+
+def test_cli_print_hashes_emits_toml(tmp_path, capsys):
+    licence.main(
+        ["print-hashes", "--repo", "o/r", "--revision", "main", "--file", "w.bin"],
+        download=lambda r, rev, n, d: _write(tmp_path / n, b"w" * 8),
+    )
+    digest = hashlib.sha256(b"w" * 8).hexdigest()
+    assert f'{{ name = "w.bin", sha256 = "{digest}" }}' in capsys.readouterr().out
+
+
+def _ort(p):
+    import importlib
+
+    return importlib.import_module("onnxruntime").InferenceSession(str(p))
+
+
+def _hf(module: str, cls: str):
+    def load(root: Path):
+        import importlib
+
+        return getattr(importlib.import_module(module), cls).from_pretrained(
+            root, local_files_only=True
+        )
+
+    return load
+
+
+def _mlx(root: Path):
+    import importlib
+
+    return importlib.import_module("mlx_vlm").load(str(root))
+
+
+# Each loader imports its library inside the call (CI has no mac group, C27).
+LOADERS = {
+    "sdxl_base": _hf("diffusers", "StableDiffusionXLPipeline"),
+    "sdxl_vae_fp32": _hf("diffusers", "AutoencoderKL"),
+    "sdxl_union_controlnet": _hf("diffusers", "ControlNetUnionModel"),
+    "ip_adapter_plus_sdxl": lambda root: __import__("safetensors.torch").torch.load_file(
+        next(root.rglob("*.safetensors"))
+    ),
+    "ip_adapter_vit_h_encoder": _hf("transformers", "CLIPVisionModelWithProjection"),
+    "ccip_onnx": lambda root: _ort(next(root.rglob("*.onnx"))),
+    "sam2_hiera_small": _hf("transformers", "Sam2Model"),
+    "qwen3_embedding_0_6b": _hf("transformers", "AutoModel"),
+    "qwen3_vl_8b_4bit": _mlx,
+    "safety_classifier": _hf("transformers", "AutoModelForImageClassification"),
+}
+HF_LOADABLE_IDS = [
+    pytest.param(
+        i,
+        marks=[
+            pytest.mark.weights(i),
+            *(
+                [pytest.mark.skipif(sys.platform != "darwin", reason="mlx is mac-only")]
+                * (i == "qwen3_vl_8b_4bit")
+            ),
+        ],
+    )
+    for i in LOADERS
+]
+
+
+@pytest.mark.weights
+@pytest.mark.parametrize("entry_id", HF_LOADABLE_IDS)
+def test_offline_load_succeeds(entry_id):
+    LOADERS[entry_id](verified(entry_id).root)  # HF_HUB_OFFLINE=1 is set by conftest
+
+
+def test_offline_env_set_for_tests():
+    assert os.environ["HF_HUB_OFFLINE"] == "1"
+
+
+@pytest.mark.weights
+def test_registered_weights_verify():
+    downloaded = json.loads(Path("var/cache/downloaded.json").read_text(encoding="utf-8"))
+    for entry_id in downloaded:
+        assert verified(entry_id).files
+
+
+EXPECTED_IDS = {
+    "sdxl_base",
+    "sdxl_vae_fp32",
+    "sdxl_union_controlnet",
+    "ip_adapter_plus_sdxl",
+    "ip_adapter_vit_h_encoder",
+    "ccip_onnx",
+    "sam2_hiera_small",
+    "qwen3_embedding_0_6b",
+    "qwen3_vl_8b_4bit",
+    "safety_classifier",
+    "font_en_comic_neue_bold",
+    "font_ja_noto_sans_cjk_jp_medium",
+    "font_test_ofl",
+}
+
+
+@pytest.mark.manual  # un-mark after the founder licence step (Task 12 Step 4)
+def test_register_has_exactly_the_ids():  # C10
+    assert {e.id for e in load_register()} == EXPECTED_IDS | {"claude_cli"}
