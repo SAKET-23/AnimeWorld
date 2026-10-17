@@ -1,0 +1,12 @@
+{
+ "id": "prop_lantern",
+ "colour": {
+  "manga": "#B0B0B0",
+  "webtoon": "#E8A030"
+ },
+ "default_position": [
+  -1.5,
+  0.5,
+  1.8
+ ]
+}
