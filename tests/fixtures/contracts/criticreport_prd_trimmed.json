@@ -1,0 +1,14 @@
+{
+  "schema_version": "criticreport.v0",
+  "shot_id": "ch04_p03_s02",
+  "iteration_attempt": 1,
+  "overall_verdict": "NEEDS_REPAIR",
+  "deterministic_checks": {"schema_valid": true, "camera_180_axis_passed": true, "flats_match_colour_keys": null, "bubble_face_occlusion_ratio": 0.02},
+  "alignment_scores": {"characters": 0.9, "action": 0.7, "scene": 0.8, "composition": null, "relationships": null},
+  "identity_scores": {"char_kael": 0.81},
+  "targeted_vqa": [{"question": "Is Kael injured?", "answer": "no", "expected": "yes", "target_entity": "char_kael"}],
+  "detected_defects": [{"defect_code": "ERR_STATE_MISSING_INJURY", "severity": "MEDIUM", "failed_dimension": "state", "target_entity": "char_kael", "description": "Injury missing", "detected_by": "vqa",
+    "grounding": {"method": "sam2", "bbox_norm": [0.1, 0.2, 0.4, 0.5], "mask_uri": null}}],
+  "model_versions": {"vlm": "qwen3_vl_8b_4bit"},
+  "cost_usd": 0.0
+}
