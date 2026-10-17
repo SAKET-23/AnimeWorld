@@ -77,6 +77,23 @@ def test_argv_flags_match_recorded_argv(tmp_path: Path):
     assert {t for t in argv if t.startswith("--")} == _recorded_flags()
 
 
+def test_read_grant_covers_only_the_request_images(tmp_path: Path):
+    img = tmp_path / "a" / "x.png"
+    img.parent.mkdir()
+    img.write_bytes(b"x")
+    (img.parent / "secret.txt").write_text("not for the model")
+    seen: dict[str, Any] = {}
+
+    def run(argv: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        grant = Path(argv[argv.index("--add-dir") + 1])
+        seen["listing"] = sorted(f.name for f in grant.iterdir())
+        seen["prompt"] = argv[argv.index("-p") + 1]
+        return subprocess.CompletedProcess(argv, 0, RAW, "")
+
+    ClaudeCliBackend(CFG, run=run).complete(req(img))
+    assert seen["listing"] == ["0.png"] and str(img.parent) not in seen["prompt"]
+
+
 def test_cwd_is_temp_dir():
     seen: dict[str, Any] = {}
     ClaudeCliBackend(CFG, run=fake_run(seen=seen)).complete(req())
@@ -98,6 +115,12 @@ def test_parse_reply():
     )
     assert sum(u.latency_ms for u in r.usage) == 1234.0  # wall time counted once
     assert sum(u.cli_reported_cost_usd or 0 for u in r.usage) == pytest.approx(0.0198619)
+
+
+def test_parse_empty_model_usage_is_backend_error():
+    obj = json.loads(RAW) | {"modelUsage": {}}
+    with pytest.raises(BackendError, match="usage shape"):
+        parse_stdout(json.dumps(obj), 1.0)
 
 
 def test_router_result_and_shadow_cost_include_helper_model():
