@@ -44,7 +44,8 @@ class FakeBackend:
         raw = r if isinstance(r, dict) else json.loads(r)
         return LlmReply(
             raw_json=raw,
-            usage=LlmUsage(model=req.model, input_tokens=1, output_tokens=1, latency_ms=1.0),
+            usage=[LlmUsage(model=req.model, input_tokens=1, output_tokens=1, latency_ms=1.0)],
+            model=req.model,
         )
 
 

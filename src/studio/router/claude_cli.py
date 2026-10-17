@@ -29,7 +29,7 @@ class ClaudeCliBackend:
 
     def _prompt(self, req: LlmRequest) -> str:
         # Paths go in argv only, never in LlmRequest.prompt, so the replay key stays portable.
-        return " ".join([req.prompt, *map(str, req.image_paths)])
+        return " ".join([req.prompt, *(str(p.resolve()) for p in req.image_paths)])
 
     def build_argv(self, req: LlmRequest) -> list[str]:
         schema = json.dumps(req.json_schema, separators=(",", ":"))
@@ -115,20 +115,24 @@ def parse_stdout(stdout: str, latency_ms: float) -> LlmReply:
         # fixture); top-level `usage` is the main model's, so match it. shortcut: R-24's
         # "most output tokens" picks the helper here; fall back to it if nothing matches.
         by_out = sorted(models, key=lambda m: models[m]["outputTokens"], reverse=True)
-        model = next(
+        main = next(
             (m for m in models if models[m]["outputTokens"] == usage["output_tokens"]), by_out[0]
         )
         return LlmReply(
             cast(dict[str, Any], raw),
-            LlmUsage(
-                model=model,
-                input_tokens=usage["input_tokens"],
-                output_tokens=usage["output_tokens"],
-                cache_read_tokens=usage.get("cache_read_input_tokens", 0),
-                cache_write_tokens=usage.get("cache_creation_input_tokens", 0),
-                latency_ms=latency_ms,
-                cli_reported_cost_usd=res.get("total_cost_usd"),
-            ),
+            [
+                LlmUsage(
+                    model=m,
+                    input_tokens=u["inputTokens"],
+                    output_tokens=u["outputTokens"],
+                    cache_read_tokens=u.get("cacheReadInputTokens", 0),
+                    cache_write_tokens=u.get("cacheCreationInputTokens", 0),
+                    latency_ms=latency_ms if m == main else 0.0,  # wall time counted once
+                    cli_reported_cost_usd=u.get("costUSD"),
+                )
+                for m, u in models.items()
+            ],
+            main,
         )
     except (KeyError, TypeError, ValueError) as e:
         raise BackendError(f"unexpected usage shape in claude output: {e!r}") from e

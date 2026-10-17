@@ -65,8 +65,8 @@ class ReplayBackend:
         if f.is_file():
             try:
                 stored = json.loads(f.read_text(encoding="utf-8"))["reply"]
-                usage = LlmUsage.model_validate({**stored["usage"], "replayed": True})
-                return LlmReply(stored["raw_json"], usage)
+                usage = [LlmUsage.model_validate({**u, "replayed": True}) for u in stored["usage"]]
+                return LlmReply(stored["raw_json"], usage, stored["model"])
             except (OSError, ValueError, KeyError, TypeError) as e:
                 raise ReplayCorruptError(f"damaged recording {f}: {e!r}") from e
         if self.mode == "replay" or self.live is None:
@@ -80,7 +80,11 @@ class ReplayBackend:
                 "schema": req.json_schema,
                 "image_sha256s": hashes,
             },
-            "reply": {"raw_json": reply.raw_json, "usage": reply.usage.model_dump()},
+            "reply": {
+                "raw_json": reply.raw_json,
+                "usage": [u.model_dump() for u in reply.usage],
+                "model": reply.model,
+            },
         }
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f.name + ".tmp")

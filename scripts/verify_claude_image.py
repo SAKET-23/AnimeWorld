@@ -7,6 +7,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,13 +54,18 @@ def make_image(dir: Path) -> Path:
 
 
 def scrub(stdout: str) -> str:
-    """Blank session_id and uuid (any depth, any stream-json line) so fixtures are committable."""
+    """Blank session_id, uuid, cwd and home paths (any depth, any stream-json line) so fixtures are committable."""
 
     def walk(x: object) -> object:
         if isinstance(x, dict):
-            return {k: "SCRUBBED" if k in ("session_id", "uuid") else walk(v) for k, v in x.items()}
+            return {
+                k: "SCRUBBED" if k in ("session_id", "uuid", "cwd") else walk(v)
+                for k, v in x.items()
+            }
         if isinstance(x, list):
             return [walk(v) for v in x]
+        if isinstance(x, str):  # absolute home paths leak the username
+            return re.sub(r"/(?:Users|home)/[^/\s\"]+", "/HOME", x)
         return x
 
     out = []

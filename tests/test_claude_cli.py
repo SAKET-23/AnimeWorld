@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 
 from studio.config import RouterConfig, load_config
+from studio.cost import load_prices, shadow_cost
 from studio.router import BackendError, LlmRequest, ModelRouter
 from studio.router.claude_cli import ClaudeCliBackend, parse_stdout
 
@@ -87,9 +88,27 @@ def test_cwd_is_temp_dir():
 def test_parse_reply():
     r = parse_stdout(RAW, 1234.0)
     assert r.raw_json == {"shape_colour": "red", "shape_side": "left", "digits": "4071"}
-    assert r.usage.model == "claude-sonnet-5-5"  # most output tokens of the 2 modelUsage keys
-    assert r.usage.input_tokens > 0 and r.usage.output_tokens > 0
-    assert r.usage.latency_ms == 1234.0 and r.usage.cli_reported_cost_usd
+    assert r.model == "claude-sonnet-5-5"  # the key whose tokens match top-level usage
+    by = {u.model: u for u in r.usage}
+    assert set(by) == {"claude-sonnet-5-5", "claude-haiku-5-5"}
+    assert (
+        by["claude-haiku-5-5"].output_tokens == 271 and by["claude-haiku-5-5"].input_tokens == 1256
+    )
+    assert (
+        by["claude-sonnet-5-5"].output_tokens == 198
+        and by["claude-sonnet-5-5"].cache_write_tokens == 4308
+    )
+    assert sum(u.latency_ms for u in r.usage) == 1234.0  # wall time counted once
+    assert sum(u.cli_reported_cost_usd or 0 for u in r.usage) == pytest.approx(0.0198619)
+
+
+def test_router_result_and_shadow_cost_include_helper_model():
+    out = ModelRouter(CFG, backend=ClaudeCliBackend(CFG, run=fake_run())).call(PROMPT, Answer)
+    assert {u.model for u in out.usage} == {"claude-sonnet-5-5", "claude-haiku-5-5"}
+    prices = load_prices()
+    both = shadow_cost(out.usage, 0, prices).llm_usd
+    main = shadow_cost([u for u in out.usage if "sonnet" in u.model], 0, prices).llm_usd
+    assert both > main  # haiku's tokens are priced, not dropped
 
 
 @pytest.mark.parametrize(
@@ -136,6 +155,11 @@ def test_scrub_removes_session_and_uuid():
     spec.loader.exec_module(mod)
     out = mod.scrub('{"session_id":"real-1","a":{"uuid":"real-2","k":1}}\nplain')
     assert "real" not in out and json.loads(out.splitlines()[0])["a"]["k"] == 1
+    sysline = (
+        '{"type":"system","cwd":"/private/var/x","memory_paths":["/Users/jo/.claude/m"],"n":1}'
+    )
+    out = mod.scrub(sysline)
+    assert "/private" not in out and "/Users" not in out and json.loads(out)["n"] == 1
 
 
 def test_committed_fixture_is_scrubbed():

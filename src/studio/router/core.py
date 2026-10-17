@@ -31,7 +31,8 @@ class LlmRequest:
 @dataclass(frozen=True)
 class LlmReply:
     raw_json: dict[str, Any]
-    usage: LlmUsage
+    usage: list[LlmUsage]  # one per model the backend used (C30); helpers included
+    model: str  # the primary reply model, one of usage[*].model
 
 
 class Backend(Protocol):
@@ -117,7 +118,7 @@ class ModelRouter:
                     req.model,
                 )
             reply = self.backend.complete(req)
-            usage.append(reply.usage)
+            usage.extend(reply.usage)
             try:
                 return RouterResult(schema.model_validate(reply.raw_json), usage)
             except (ValidationError, json.JSONDecodeError) as e:
