@@ -136,3 +136,21 @@ def test_palettes_separable_across_characters(target, outfit):
 
 def test_bones_json_matches_bones():
     assert json.loads((DATA / "bones.json").read_text()) == list(BONES)
+
+
+@pytest.mark.parametrize("name", ["../poses/idle", str(POSES / "idle"), "Idle", ""])
+def test_load_pose_rejects_non_names(name):
+    with pytest.raises(ValueError):
+        load_pose(name)
+
+
+def test_load_pose_reads_data_dir(tmp_path):
+    (tmp_path / "poses").mkdir()
+    (tmp_path / "poses" / "only_here.json").write_text('{"head": [1, 2, 3]}')
+    assert load_pose("only_here", tmp_path) == {"head": (1.0, 2.0, 3.0)}
+
+
+@pytest.mark.parametrize("cid", ["../palettes/char_aiko", "char_aiko/../char_ren"])
+def test_load_palette_rejects_non_names(cid):
+    with pytest.raises(ValueError):
+        load_palette(cid, "manga", "A")

@@ -15,7 +15,7 @@ from scipy import ndimage
 from skimage.morphology import disk
 
 from studio.contracts.v0 import CharacterId
-from studio.spikes.art.data import SET_COLOUR, load_palette
+from studio.spikes.art.data import SET_COLOUR, check_name, load_palette
 
 __all__ = [
     "SET_COLOUR",
@@ -153,16 +153,18 @@ def palette_for_labels(
     target: Literal["manga", "webtoon"],
     data_dir: Path,
 ) -> dict[int, str]:
-    """Label id -> sRGB hex; the one palette builder shared with 0.2. Unknown labels raise KeyError."""
+    """Label id -> sRGB hex; the one palette builder shared with 0.2.
+
+    Unknown labels raise KeyError; names that are not [a-z0-9_]+ ids raise ValueError.
+    """
     out: dict[int, str] = {}
     for lab, name in table.items():
         if name.startswith("char_") and "/" in name:
             cid, part = name.split("/", 1)
             out[lab] = load_palette(cid, target, outfits[cid])[part]
         elif name.startswith("prop_"):
-            out[lab] = json.loads((data_dir / "props" / f"{name}.json").read_text())["colour"][
-                target
-            ]
+            f = data_dir / "props" / f"{check_name(name, 'prop')}.json"
+            out[lab] = json.loads(f.read_text())["colour"][target]
         elif name.startswith("set/"):
             out[lab] = SET_COLOUR[target]
         else:

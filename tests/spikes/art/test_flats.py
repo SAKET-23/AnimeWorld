@@ -134,3 +134,9 @@ def test_palette_for_labels_covers_fixture_table(art_data_dir: Path):
         assert set(pal) == set(table) and all(HexAdapter.validate_python(v) for v in pal.values())
     with pytest.raises(KeyError):
         palette_for_labels({16: "mystery"}, {}, "manga", art_data_dir)
+
+
+@pytest.mark.parametrize("name", ["prop_../sets/dojo", "prop_/abs/x", "char_../x/skin"])
+def test_palette_for_labels_rejects_path_names(art_data_dir: Path, name: str):
+    with pytest.raises(ValueError):
+        palette_for_labels({1: name}, {name.split("/")[0]: "A"}, "manga", art_data_dir)

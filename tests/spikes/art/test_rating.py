@@ -200,3 +200,16 @@ def test_score_preserves_founder_text(tmp_path):
     assert "G0.1: PASS" in t and "Krita open check: ok" in t and "STALE" not in t
     assert t.count("<!-- BEGIN GENERATED -->") == 1 and "## Per panel" in t
     assert (results.parent / "key.json").exists()
+
+
+@pytest.mark.parametrize("bad", ["../x", "/abs/x", "a/b", ".x"])
+def test_session_names_allowlisted(tmp_path, bad):
+    run = make_run(tmp_path / "fx")
+    root = tmp_path / "rating"
+    with pytest.raises(ValueError):
+        build_session(run, bad, seed=1, repo=good_repo(tmp_path / "fx"), root=root)
+    with pytest.raises(ValueError):
+        rerate_session("fx", bad, 1, seed=2, root=root)
+    with pytest.raises(ValueError):
+        score_session(bad, None, root=root)
+    assert not (tmp_path / "x").exists() and not (tmp_path / ".x.tmp").exists()

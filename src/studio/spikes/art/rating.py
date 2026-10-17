@@ -20,6 +20,7 @@ from PIL import Image
 from studio.config import load_config
 from studio.contracts.v0 import ShotSpec
 from studio.runrec import RunRecord
+from studio.spikes.art.data import check_name
 
 BLIND_DIMS = (
     "pose_anatomy",
@@ -130,6 +131,7 @@ def _save(im: Image.Image, path: Path) -> None:
 def build_session(
     run_dir: Path, session: str, seed: int, *, repo: Path | None = None, root: Path | None = None
 ) -> Path:
+    check_name(session, "session")
     _check_rubric(repo or load_config().root, _records(run_dir))
     root = root or _default_root()
     final = root / session
@@ -180,7 +182,7 @@ def build_session(
 def rerate_session(session: str, new: str, n: int, *, seed: int, root: Path | None = None) -> Path:
     """Blind re-rate: fresh salt, new image names; key.json maps new name -> original name."""
     root = root or _default_root()
-    src, dst = root / session, root / new
+    src, dst = root / check_name(session, "session"), root / check_name(new, "session")
     key = json.loads((src / "key.json").read_text(encoding="utf-8"))
     picked = random.Random(seed).sample(sorted(key), n)  # nosec B311  # non-secret subset choice
     salt = secrets.token_hex(16)
@@ -217,7 +219,9 @@ class RatingSummary:
 
 def score_session(session: str, target: str | None, *, root: Path | None = None) -> RatingSummary:
     root = root or _default_root()
-    key = json.loads((root / session / "key.json").read_text(encoding="utf-8"))
+    key = json.loads(
+        (root / check_name(session, "session") / "key.json").read_text(encoding="utf-8")
+    )
     first = _read_sheet(root / session / "sheet.csv")
     cells: dict[str, list[dict[str, float]]] = {}
     for name, scores in first.items():

@@ -1,8 +1,11 @@
+import shutil
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from studio.spikes.art.data import COCO18, GEN_BUCKETS, manga_size
-from studio.spikes.art.staging import StageScript, StagingError, compile_shot
+from studio.spikes.art.staging import ApplyPose, LoadSet, StageScript, StagingError, compile_shot
 
 from .helpers import (
     LAYOUT_FILES,
@@ -111,3 +114,74 @@ def test_helpers_contracts(tmp_path):
     assert abs(float((n[m] ** 2).sum(-1).mean()) - 1) < 1e-4 and m[16, 16]
     assert "pydantic" in imports_of("studio.spikes.art.staging")
     assert alpha_sha is not None
+
+
+def _data_copy(src: Path, dst: Path) -> Path:
+    shutil.copytree(src, dst)
+    return dst
+
+
+@pytest.mark.parametrize("uri", ["set:../sets/dojo", "set:{abs}/sets/dojo", "set:Dojo"])
+def test_set_name_allowlisted(fixture_shot, fixture_packs, art_data_dir, uri):
+    bad = fixture_shot.model_copy(deep=True)
+    bad.scene_environment.set_uri = uri.format(abs=art_data_dir)
+    with pytest.raises(StagingError):
+        compile_shot(bad, fixture_packs, art_data_dir)
+
+
+@pytest.mark.parametrize("pose", ["../poses/idle", "{abs}/poses/idle"])
+def test_pose_name_allowlisted(fixture_shot, fixture_packs, art_data_dir, pose):
+    bad = fixture_shot.model_copy(deep=True)
+    bad.characters_in_shot[0].pose = pose.format(abs=art_data_dir)
+    with pytest.raises(StagingError):
+        compile_shot(bad, fixture_packs, art_data_dir)
+
+
+@pytest.mark.parametrize(
+    "body", ["{not json", '{"tail": [0, 0, 0]}', '{"head": [0]}', "[1, 2]", '{"head": "abc"}']
+)
+def test_malformed_pose_is_staging_error(fixture_shot, fixture_packs, art_data_dir, tmp_path, body):
+    data = _data_copy(art_data_dir, tmp_path / "data")
+    (data / "poses" / "broken.json").write_text(body)
+    bad = fixture_shot.model_copy(deep=True)
+    bad.characters_in_shot[0].pose = "broken"
+    with pytest.raises(StagingError):
+        compile_shot(bad, fixture_packs, data)
+
+
+def test_poses_read_from_data_dir(fixture_shot, fixture_packs, art_data_dir, tmp_path):
+    data = _data_copy(art_data_dir, tmp_path / "data")
+    (data / "poses" / "only_here.json").write_text('{"head": [1, 2, 3]}')
+    shot = fixture_shot.model_copy(deep=True)
+    shot.characters_in_shot[0].pose = "only_here"
+    s = compile_shot(shot, fixture_packs, data)
+    ap = next(c for c in s.commands if c.op == "apply_pose")
+    assert ap.bones == {"head": (1.0, 2.0, 3.0)}
+
+
+def test_prop_id_allowlisted(fixture_shot, fixture_packs, art_data_dir):
+    bad = fixture_shot.model_copy(deep=True)
+    bad.props_in_shot = ["../sets/dojo"]
+    with pytest.raises(StagingError):
+        compile_shot(bad, fixture_packs, art_data_dir)
+
+
+def test_attach_bone_must_be_known(fixture_shot, fixture_packs, art_data_dir):
+    packs = {k: v.model_copy(deep=True) for k, v in fixture_packs.items()}
+    packs["char_aiko"].accessories[0].attach_bone = "../tail"
+    with pytest.raises(StagingError):
+        compile_shot(fixture_shot, packs, art_data_dir)
+
+
+def test_injuries_allowlisted(fixture_shot, fixture_packs, art_data_dir):
+    packs = {k: v.model_copy(deep=True) for k, v in fixture_packs.items()}
+    packs["char_aiko"].temporal_states[0].active_injuries = ["../../etc/passwd"]
+    with pytest.raises(StagingError):
+        compile_shot(fixture_shot, packs, art_data_dir)
+
+
+def test_commands_reject_unsafe_strings():
+    with pytest.raises(ValidationError):
+        LoadSet(op="load_set", set_name="../x")
+    with pytest.raises(ValidationError):
+        ApplyPose(op="apply_pose", character_id="char_aiko", bones={"tail": (0, 0, 0)})

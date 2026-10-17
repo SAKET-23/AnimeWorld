@@ -5,14 +5,33 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 
 from studio.contracts.v0 import CharacterId, CharacterPack, PropId, ShotId, ShotSpec, Vec3
-from studio.spikes.art.data import load_pose, load_shot_type, manga_size
+from studio.spikes.art.data import BONES, check_name, load_pose, load_shot_type, manga_size
 
 
 class StagingError(ValueError):
     """The ShotSpec cannot be staged (unknown pose, state, shot type, set, prop or pack)."""
+
+
+def _bone(name: str) -> str:
+    if name not in BONES:
+        raise ValueError(f"unknown bone {name!r}")
+    return name
+
+
+# Strings a Blender worker will consume are allowlisted, never free text (ADR-13).
+SetName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")]
+Bone = Annotated[str, AfterValidator(_bone)]
+Injury = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9 _-]+$")]
 
 
 class _Cmd(BaseModel):
@@ -21,7 +40,7 @@ class _Cmd(BaseModel):
 
 class LoadSet(_Cmd):
     op: Literal["load_set"]
-    set_name: str
+    set_name: SetName
 
 
 class PlaceCharacter(_Cmd):
@@ -32,20 +51,20 @@ class PlaceCharacter(_Cmd):
     facing_deg: float
     mark_side: Literal["left", "right"] | None
     outfit: Literal["A", "B"]
-    injuries: list[str]
+    injuries: list[Injury]
 
 
 class ApplyPose(_Cmd):
     op: Literal["apply_pose"]
     character_id: CharacterId
-    bones: dict[str, Vec3]  # Euler degrees
+    bones: dict[Bone, Vec3]  # Euler degrees
 
 
 class AttachProp(_Cmd):
     op: Literal["attach_prop"]
     prop_id: PropId
     character_id: CharacterId | None
-    bone: str | None
+    bone: Bone | None
     position_xyz: Vec3 | None
 
 
@@ -92,9 +111,27 @@ def _mark_side(pack: CharacterPack) -> Literal["left", "right"] | None:
 def compile_shot(
     shot: ShotSpec, packs: Mapping[CharacterId, CharacterPack], data_dir: Path
 ) -> StageScript:
+    try:
+        return _compile(shot, packs, data_dir)
+    except ValidationError as exc:  # an unsafe bone or injury string from a pack
+        raise StagingError(str(exc)) from None
+
+
+def _known(name: str, what: str, folder: Path) -> bool:
+    """True if `name` is an allowlisted name with a JSON file in `folder` (no path splicing)."""
+    try:
+        check_name(name, what)
+    except ValueError:
+        return False
+    return (folder / f"{name}.json").is_file()
+
+
+def _compile(
+    shot: ShotSpec, packs: Mapping[CharacterId, CharacterPack], data_dir: Path
+) -> StageScript:
     uri = shot.scene_environment.set_uri
     set_name = uri.removeprefix("set:")
-    if not uri.startswith("set:") or not (data_dir / "sets" / f"{set_name}.json").is_file():
+    if not uri.startswith("set:") or not _known(set_name, "set", data_dir / "sets"):
         raise StagingError(f"unknown set {uri!r}")
     try:
         gen = load_shot_type(shot.camera_spec.shot_type).gen
@@ -124,9 +161,11 @@ def compile_shot(
             )
         )
         try:
-            bones = load_pose(c.pose)
+            bones = load_pose(c.pose, data_dir)
         except FileNotFoundError:
             raise StagingError(f"unknown pose {c.pose!r}") from None
+        except ValueError as exc:  # bad name, bad JSON or unknown bones
+            raise StagingError(str(exc)) from None
         poses.append(ApplyPose(op="apply_pose", character_id=c.character_id, bones=bones))
 
     props: list[Command] = []
@@ -151,10 +190,11 @@ def compile_shot(
                 )
             )
             continue
-        f = data_dir / "props" / f"{prop_id}.json"
-        if not f.is_file():
+        if not _known(prop_id, "prop", data_dir / "props"):
             raise StagingError(f"unknown prop {prop_id!r}")
-        x, y, z = json.loads(f.read_text())["default_position"]
+        x, y, z = json.loads((data_dir / "props" / f"{prop_id}.json").read_text())[
+            "default_position"
+        ]
         props.append(
             AttachProp(
                 op="attach_prop",

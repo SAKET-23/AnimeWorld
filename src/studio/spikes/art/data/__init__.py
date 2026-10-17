@@ -1,6 +1,7 @@
 """Static data for the art spike: poses, palettes, shot types, sets, props, fonts, tategaki map."""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -45,6 +46,16 @@ COCO18: tuple[str, ...] = (
     "ear_r",
     "ear_l",
 )
+_NAME = re.compile(r"[a-z0-9_]+")
+
+
+def check_name(name: str, what: str) -> str:
+    """Allowlist a name before it becomes a path or a Blender input: [a-z0-9_]+ (ids keep prefixes)."""
+    if not _NAME.fullmatch(name):
+        raise ValueError(f"bad {what} name {name!r}")
+    return name
+
+
 SET_COLOUR: dict[str, str] = {"webtoon": "#B8B8B8", "manga": "#D9D9D9"}
 
 _SHOT_TYPES: dict[str, dict[str, list[int]]] = json.loads((_DIR / "shot_types.json").read_text())
@@ -68,15 +79,26 @@ def manga_size(gen: tuple[int, int]) -> tuple[int, int]:
     return (round(gen[0] * k), round(gen[1] * k))
 
 
-def load_pose(name: str) -> dict[str, Vec3]:
-    raw: dict[str, list[float]] = json.loads((_DIR / "poses" / f"{name}.json").read_text())
-    return {bone: (v[0], v[1], v[2]) for bone, v in raw.items()}
+def load_pose(name: str, data_dir: Path = _DIR) -> dict[str, Vec3]:
+    """Bone -> Euler degrees. FileNotFoundError if unknown; ValueError for a bad name or file."""
+    raw: dict[str, list[float]] = json.loads(
+        (data_dir / "poses" / f"{check_name(name, 'pose')}.json").read_text()
+    )
+    try:
+        pose = {bone: (float(x), float(y), float(z)) for bone, (x, y, z) in raw.items()}
+    except (AttributeError, TypeError, ValueError):
+        raise ValueError(f"malformed pose {name!r}") from None
+    if unknown := sorted(set(pose) - set(BONES)):
+        raise ValueError(f"pose {name!r} has unknown bones {unknown}")
+    return pose
 
 
 def load_palette(
     character_id: CharacterId, target: Literal["manga", "webtoon"], outfit: Literal["A", "B"]
 ) -> dict[str, str]:
-    d = json.loads((_DIR / "palettes" / f"{character_id}.json").read_text())
+    d = json.loads(
+        (_DIR / "palettes" / f"{check_name(character_id, 'character')}.json").read_text()
+    )
     return d[target][outfit]
 
 
